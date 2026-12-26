@@ -364,15 +364,31 @@ final class CameraCaptureService: NSObject, ObservableObject {
             } else if mode == .video && self.session.canSetSessionPreset(.high) {
                 self.session.sessionPreset = .high
             }
+            // Live Photo is a photo-only capture operation. Disable the output
+            // before entering Portrait or Video so an old toggle cannot leak into
+            // an incompatible capture mode.
+            if mode != .photo {
+                self.photoOutput.isLivePhotoCaptureEnabled = false
+            }
             self.session.commitConfiguration()
             if let device = self.currentDevice {
                 self.publishCapabilities(for: device)
             }
             DispatchQueue.main.async {
                 self.captureMode = mode
+                if mode != .photo {
+                    self.livePhotoEnabled = false
+                    self.preferences.livePhotoEnabled = false
+                }
                 if mode == .portrait {
                     self.photoAspect = .fourThree
                     self.preferences.photoAspect = NativePhotoAspect.fourThree.rawValue
+                    // Portrait requires a processed still so depth and matte
+                    // attachments can remain embedded in the saved photo.
+                    if self.photoFormat.requiresRAW {
+                        self.photoFormat = self.availablePhotoFormats.contains(.heif) ? .heif : .jpeg
+                        self.preferences.photoFormat = self.photoFormat.rawValue
+                    }
                 }
                 self.persistPreferences()
                 self.statusMessage = mode == .portrait ? "Portrait mode" : mode == .video ? "Video mode" : "Photo mode"
