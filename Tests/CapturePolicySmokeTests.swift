@@ -46,6 +46,14 @@ struct CapturePolicySmokeTests {
         check("Lower clamp works", CapturePolicy.clamp(-5, lower: 0, upper: 1) == 0)
         check("Upper clamp works", CapturePolicy.clamp(5, lower: 0, upper: 1) == 1)
         check("Non-finite values are made safe", CapturePolicy.clamp(.infinity, lower: 0, upper: 1) == 0)
+        check("Effect strength clamps to 0...1", CapturePolicy.normalizedEffectStrength(1.7) == 1)
+        check("Negative effect strength clamps to zero", CapturePolicy.normalizedEffectStrength(-0.4) == 0)
+        check("Texture preservation reduces smoothing strength", CapturePolicy.effectiveSkinSmoothing(smoothing: 1, texturePreservation: 1) < CapturePolicy.effectiveSkinSmoothing(smoothing: 1, texturePreservation: 0))
+        check("Preview scaling preserves small frames", CapturePolicy.previewScale(width: 1280, height: 720) == 1)
+        check("Preview scaling caps large frames at 1920", abs(CapturePolicy.previewScale(width: 4032, height: 3024) - (1920.0 / 4032.0)) < 0.000001)
+        check("Face detection starts on the first frame", CapturePolicy.shouldRefreshFaceMask(frameNumber: 1))
+        check("Face detection refreshes at the configured interval", CapturePolicy.shouldRefreshFaceMask(frameNumber: 16, interval: 8))
+        check("Face detection skips intermediate frames", !CapturePolicy.shouldRefreshFaceMask(frameNumber: 15, interval: 8))
 
         let sizes = CapturePolicy.sortedResolutions([
             PhotoSizeOption(width: 4032, height: 3024),

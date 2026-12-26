@@ -75,6 +75,35 @@ final class CapturePolicyTests: XCTestCase {
         XCTAssertEqual(sorted.last?.megapixels, 48)
     }
 
+    func testProcessingStrengthAndTexturePreservationPolicies() {
+        XCTAssertEqual(CapturePolicy.normalizedEffectStrength(-1), 0)
+        XCTAssertEqual(CapturePolicy.normalizedEffectStrength(0.35), 0.35)
+        XCTAssertEqual(CapturePolicy.normalizedEffectStrength(2), 1)
+        XCTAssertEqual(CapturePolicy.normalizedEffectStrength(.nan), 0)
+
+        let unprotected = CapturePolicy.effectiveSkinSmoothing(
+            smoothing: 0.8,
+            texturePreservation: 0
+        )
+        let protected = CapturePolicy.effectiveSkinSmoothing(
+            smoothing: 0.8,
+            texturePreservation: 1
+        )
+        XCTAssertGreaterThan(unprotected, protected)
+        XCTAssertEqual(protected, 0.8 * 0.28, accuracy: 0.000001)
+    }
+
+    func testPreviewScaleAndFaceAnalysisCadence() {
+        XCTAssertEqual(CapturePolicy.previewScale(width: 1280, height: 720), 1)
+        XCTAssertEqual(CapturePolicy.previewScale(width: 4032, height: 3024), 1920.0 / 4032.0)
+        XCTAssertEqual(CapturePolicy.previewScale(width: 0, height: 1080), 1)
+
+        XCTAssertTrue(CapturePolicy.shouldRefreshFaceMask(frameNumber: 1, interval: 8))
+        XCTAssertFalse(CapturePolicy.shouldRefreshFaceMask(frameNumber: 2, interval: 8))
+        XCTAssertTrue(CapturePolicy.shouldRefreshFaceMask(frameNumber: 8, interval: 8))
+        XCTAssertFalse(CapturePolicy.shouldRefreshFaceMask(frameNumber: 0, interval: 8))
+    }
+
     func testRAWModeClassification() {
         XCTAssertTrue(CapturePolicy.isRawMode("Bayer RAW"))
         XCTAssertTrue(CapturePolicy.isRawMode("Apple ProRAW"))
