@@ -1136,10 +1136,17 @@ private final class NativePhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureD
 
     func photoOutput(
         _ output: AVCapturePhotoOutput,
-        didFinishRecordingLivePhotoMovieForEventualFileAt outputFileURL: URL,
-        resolvedSettings: AVCaptureResolvedPhotoSettings
+        didFinishProcessingLivePhotoToMovieFileAt outputFileURL: URL,
+        duration: CMTime,
+        photoDisplayTime: CMTime,
+        resolvedSettings: AVCaptureResolvedPhotoSettings,
+        error: Error?
     ) {
-        livePhotoMovieURL = outputFileURL
+        if let error {
+            captureError = error
+        } else {
+            livePhotoMovieURL = outputFileURL
+        }
     }
 
     func photoOutput(
