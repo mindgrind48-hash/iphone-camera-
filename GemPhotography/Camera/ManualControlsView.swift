@@ -290,6 +290,24 @@ struct PhotoEditorView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
+                        Text("Framing")
+                            .font(.headline)
+                        Picker("Crop ratio", selection: Binding(
+                            get: { camera.adjustments.aspectRatio },
+                            set: { value in camera.updateAdjustments { $0.aspectRatio = value } }
+                        )) {
+                            ForEach(PhotoAspectRatio.allCases) { ratio in
+                                Text(ratio.rawValue).tag(ratio)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Text("The selected ratio crops the edited export only. Your original capture remains full-frame.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    VStack(alignment: .leading, spacing: 12) {
                         Text("Colour")
                             .font(.headline)
                         Picker("Film look", selection: Binding(
