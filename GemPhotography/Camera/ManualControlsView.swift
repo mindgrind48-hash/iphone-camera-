@@ -190,7 +190,7 @@ struct ManualControlsView: View {
                     } label: {
                         Label("Import .cube LUT", systemImage: "square.and.arrow.down")
                     }
-                    Text("Imports standard 3D .cube LUTs with a 2–64 cube size and the default 0–1 domain. 1D LUT and custom-domain files are not supported yet. The LUT is applied to exported edits, not the live viewfinder.")
+                    Text("Imports standard 3D .cube LUTs with a 2–64 cube size and the default 0–1 domain. The LUT and its intensity are applied to the live viewfinder and saved edits.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -234,7 +234,7 @@ struct ManualControlsView: View {
                     }
                 }
 
-                Section("Post-capture film looks") {
+                Section("Live Photographic Styles") {
                     Picker("Style", selection: Binding(
                         get: { camera.adjustments.look },
                         set: { value in camera.updateAdjustments { $0.look = value } }
@@ -243,22 +243,57 @@ struct ManualControlsView: View {
                             Text(look.rawValue).tag(look)
                         }
                     }
-                    valueSlider("Exposure", value: adjustmentBinding(\.exposure), range: -2...2, suffix: " EV")
-                    valueSlider("Contrast", value: adjustmentBinding(\.contrast), range: 0.5...1.6, suffix: "")
-                    valueSlider("Saturation", value: adjustmentBinding(\.saturation), range: 0...1.8, suffix: "")
-                    valueSlider("Warmth", value: adjustmentBinding(\.warmth), range: -1...1, suffix: "")
-                    valueSlider("Vibrance", value: adjustmentBinding(\.vibrance), range: -1...1, suffix: "")
-                    valueSlider("Sharpness", value: adjustmentBinding(\.sharpness), range: 0...1, suffix: "")
-                    valueSlider("Vignette", value: adjustmentBinding(\.vignette), range: 0...1.2, suffix: "")
-                    valueSlider("Film grain", value: adjustmentBinding(\.grainAmount), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Style intensity", value: adjustmentBinding(\.lookIntensity), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    Text("Style and colour changes are rendered in the live viewfinder and repeated by the full-resolution edit pipeline. The untouched HEIF/JPEG/RAW capture remains preserved.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
-                Section("Post-capture beauty retouch") {
+                Section("Skin & Texture — Live") {
                     valueSlider("Skin smoothing", value: beautyBinding(\.skinSmoothing), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                     valueSlider("Texture preservation", value: beautyBinding(\.texturePreservation), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                     valueSlider("Blemish softening", value: beautyBinding(\.blemishSoftening), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
-                    valueSlider("AI background blur", value: beautyBinding(\.backgroundBlur), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
-                    Text("These are post-capture effects. They are applied to the saved edit, not the live viewfinder. The camera's exposure, focus, white balance and flash controls above affect the capture itself.")
+                    valueSlider("AI background blur (post-capture)", value: beautyBinding(\.backgroundBlur), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    Text("Skin smoothing and blemish reduction update the live viewfinder using a throttled Vision face-landmark mask. This is an approximation: it can miss facial hair, hairlines and difficult skin/background boundaries. Background blur remains post-capture.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Colour Grading") {
+                    valueSlider("Exposure", value: adjustmentBinding(\.exposure), range: -2...2, suffix: " EV")
+                    valueSlider("Highlights", value: adjustmentBinding(\.highlights), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Shadows", value: adjustmentBinding(\.shadows), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Contrast", value: adjustmentBinding(\.contrast), range: 0.5...1.6, suffix: "")
+                    valueSlider("Saturation", value: adjustmentBinding(\.saturation), range: 0...1.8, suffix: "")
+                    valueSlider("Temperature", value: adjustmentBinding(\.warmth), range: -1...1, suffix: "")
+                    valueSlider("Tint", value: adjustmentBinding(\.tint), range: -1...1, suffix: "")
+                    valueSlider("Vibrance", value: adjustmentBinding(\.vibrance), range: -1...1, suffix: "")
+                    valueSlider("Skin tone warmth", value: adjustmentBinding(\.skinTone), range: -1...1, suffix: "")
+                    valueSlider("Redness reduction", value: adjustmentBinding(\.skinRedness), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Texture detail", value: adjustmentBinding(\.texture), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Glow", value: adjustmentBinding(\.glow), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Sharpness", value: adjustmentBinding(\.sharpness), range: 0...1, suffix: "")
+                    valueSlider("Vignette", value: adjustmentBinding(\.vignette), range: 0...1.2, suffix: "")
+                    valueSlider("Film grain", value: adjustmentBinding(\.grainAmount), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    if camera.adjustments.customLUTName != nil {
+                        valueSlider("Custom LUT intensity", value: adjustmentBinding(\.customLUTIntensity), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    }
+                }
+
+                Section("Preview Diagnostics") {
+                    HStack {
+                        Text("Processed preview")
+                        Spacer()
+                        Text(String(format: "%.1f fps", camera.previewFPS))
+                            .monospacedDigit()
+                    }
+                    HStack {
+                        Text("Dropped frames")
+                        Spacer()
+                        Text("\(camera.previewFrameDrops)")
+                            .monospacedDigit()
+                    }
+                    Text("These values measure the current preview session, not a sustained thermal or memory test.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

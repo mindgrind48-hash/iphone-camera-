@@ -50,6 +50,8 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var supportsVirtualFusion = false
     @Published var selectedResolutionMegapixels = 0
     @Published var currentMaximumZoom: CGFloat = 15
+    @Published var previewFPS: Double = 0
+    @Published var previewFrameDrops = 0
     @Published var maxBracketedCapturePhotoCount = 0
     @Published var zoomFactor: CGFloat = 1
     @Published var availableLenses: [CameraLens] = []
@@ -87,6 +89,7 @@ final class CameraManager: NSObject, ObservableObject {
     private let analysisQueue = DispatchQueue(label: "com.gemphotography.camera.analysis", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
+    let livePreviewProcessor = LivePreviewProcessor()
     private var currentInput: AVCaptureDeviceInput?
     private var currentDevice: AVCaptureDevice?
     private var rearDevices: [AVCaptureDevice] = []
@@ -101,6 +104,8 @@ final class CameraManager: NSObject, ObservableObject {
     private var burstCaptureActive = false
     private var burstShotsRemaining = 0
     private var latestOutputIsHEIF = true
+    private var previewFrameCount = 0
+    private var previewFPSWindowStart = Date.timeIntervalSinceReferenceDate
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -179,8 +184,9 @@ final class CameraManager: NSObject, ObservableObject {
         }
 
         videoOutput.alwaysDiscardsLateVideoFrames = true
+        // Use a native bi-planar camera format; avoid per-frame BGRA conversion and bandwidth.
         videoOutput.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         ]
         if session.canAddOutput(videoOutput) {
             session.addOutput(videoOutput)
@@ -189,6 +195,7 @@ final class CameraManager: NSObject, ObservableObject {
 
         currentInput = input
         currentDevice = device
+        configureVideoOutputConnection(for: device)
         rearDevices = Self.discoverRearCameras()
         selectedDimensions = Self.largestPhotoDimensions(for: device)
         if let selectedDimensions {
@@ -204,6 +211,17 @@ final class CameraManager: NSObject, ObservableObject {
 
         didConfigureSession = true
         publishCapabilities(for: device)
+    }
+
+    private func configureVideoOutputConnection(for device: AVCaptureDevice) {
+        guard let connection = videoOutput.connection(with: .video) else { return }
+        if connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = device.position == .front
+        }
     }
 
     private static func defaultBackCamera() -> AVCaptureDevice? {
@@ -336,6 +354,13 @@ final class CameraManager: NSObject, ObservableObject {
             flashMode = flash
             flashEnabled = flash == .on
         }
+        if let savedAdjustments = preferences.photoAdjustments {
+            adjustments = savedAdjustments
+        }
+        if let savedBeauty = preferences.beautySettings {
+            beauty = savedBeauty
+        }
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
         if let resolution = availableResolutions.first(where: {
             $0.megapixels == preferences.resolutionMegapixels
         }) ?? availableResolutions.last {
@@ -359,7 +384,9 @@ final class CameraManager: NSObject, ObservableObject {
             histogramEnabled: histogramEnabled,
             gridEnabled: gridEnabled,
             qualityPriority: capturePriority.rawValue,
-            fusionMode: fusionMode.rawValue
+            fusionMode: fusionMode.rawValue,
+            photoAdjustments: adjustments,
+            beautySettings: beauty
         ))
     }
 
@@ -376,6 +403,9 @@ final class CameraManager: NSObject, ObservableObject {
         gridEnabled = false
         capturePriority = .maximum
         fusionMode = .automatic
+        adjustments = PhotoAdjustments()
+        beauty = BeautySettings()
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
         if availableCaptureModes.contains(.heif) { setCaptureMode(.heif) }
         if let maximum = availableResolutions.last { setResolution(id: maximum.id) }
         useAutomaticExposure()
@@ -477,6 +507,7 @@ final class CameraManager: NSObject, ObservableObject {
             session.addInput(newInput)
             currentInput = newInput
             currentDevice = device
+            configureVideoOutputConnection(for: device)
             selectedDimensions = Self.largestPhotoDimensions(for: device)
             if let selectedDimensions {
                 photoOutput.maxPhotoDimensions = selectedDimensions
@@ -806,6 +837,8 @@ final class CameraManager: NSObject, ObservableObject {
         adjustments.customLUTData = cube.data
         adjustments.customLUTDimension = cube.dimension
         adjustments.customLUTName = name
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         statusMessage = "Imported LUT: \(name)"
     }
 
@@ -813,6 +846,8 @@ final class CameraManager: NSObject, ObservableObject {
         adjustments.customLUTData = nil
         adjustments.customLUTDimension = nil
         adjustments.customLUTName = nil
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         statusMessage = "Custom LUT removed."
     }
 
@@ -836,6 +871,8 @@ final class CameraManager: NSObject, ObservableObject {
     func applyPreset(_ preset: PhotoPreset) {
         adjustments = preset.adjustments
         beauty = preset.beauty
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         statusMessage = "Applied preset: \(preset.name)"
     }
 
@@ -847,10 +884,14 @@ final class CameraManager: NSObject, ObservableObject {
 
     func updateAdjustments(_ update: (inout PhotoAdjustments) -> Void) {
         update(&adjustments)
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
     }
 
     func updateBeauty(_ update: (inout BeautySettings) -> Void) {
         update(&beauty)
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
     }
 
     func captureExposureBracket() {
@@ -1165,7 +1206,10 @@ final class CameraManager: NSObject, ObservableObject {
 
         let processed = bundle.processedData
         let outputFileExtension = mode.usesHEIF ? "heic" : "jpg"
-        let edited = processed.flatMap {
+        // A DNG may be rendered to a separate companion for preview/editing,
+        // but the original RAW bytes are always saved independently and untouched.
+        let renderSource = processed ?? bundle.rawData
+        let edited = renderSource.flatMap {
             PhotoProcessor.render(
                 data: $0,
                 adjustments: adjustments,
@@ -1186,7 +1230,7 @@ final class CameraManager: NSObject, ObservableObject {
                 self.isCapturing = false
                 self.latestOriginalData = source
                 self.latestRawData = bundle.rawData
-                self.latestProcessedData = processed
+                self.latestProcessedData = processed ?? bundle.rawData
                 self.latestOutputIsHEIF = mode.usesHEIF
                 if let displayData = edited ?? processed {
                     self.latestPhoto = UIImage(data: displayData)
@@ -1316,6 +1360,8 @@ final class CameraManager: NSObject, ObservableObject {
     func resetEditing() {
         adjustments = PhotoAdjustments()
         beauty = BeautySettings()
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         if let data = latestProcessedData, let image = UIImage(data: data) {
             latestPhoto = image
         }
@@ -1328,20 +1374,46 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        guard histogramEnabled,
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+
+        // This is the actual per-frame live image path. It consumes one frame and
+        // publishes one latest result; it never queues unbounded image work.
+        livePreviewProcessor.process(pixelBuffer: pixelBuffer)
+
+        previewFrameCount += 1
+        let now = Date.timeIntervalSinceReferenceDate
+        let elapsed = now - previewFPSWindowStart
+        if elapsed >= 1 {
+            let measuredFPS = Double(previewFrameCount) / elapsed
+            previewFrameCount = 0
+            previewFPSWindowStart = now
+            DispatchQueue.main.async {
+                self.previewFPS = measuredFPS
+            }
+        }
+
+        guard histogramEnabled else { return }
         analysisFrameCount += 1
         guard analysisFrameCount % 5 == 0 else { return }
+
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
 
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
-        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        let planar = CVPixelBufferIsPlanar(pixelBuffer)
+        let baseAddress = planar
+            ? CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0)
+            : CVPixelBufferGetBaseAddress(pixelBuffer)
+        guard let baseAddress else { return }
+
+        let width = planar ? CVPixelBufferGetWidthOfPlane(pixelBuffer, 0) : CVPixelBufferGetWidth(pixelBuffer)
+        let height = planar ? CVPixelBufferGetHeightOfPlane(pixelBuffer, 0) : CVPixelBufferGetHeight(pixelBuffer)
+        let rowBytes = planar ? CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0) : CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let bytes = baseAddress.assumingMemoryBound(to: UInt8.self)
         let stepX = max(1, width / 160)
         let stepY = max(1, height / 90)
+        let isVideoRange = CVPixelBufferGetPixelFormatType(pixelBuffer) ==
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+
         var bins = [Double](repeating: 0, count: 32)
         var sampleCount = 0.0
         var clipped = 0.0
@@ -1349,23 +1421,33 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         for y in stride(from: 0, to: height, by: stepY) {
             let row = bytes.advanced(by: y * rowBytes)
             for x in stride(from: 0, to: width, by: stepX) {
-                let pixel = row.advanced(by: x * 4)
-                let blue = Double(pixel[0])
-                let green = Double(pixel[1])
-                let red = Double(pixel[2])
-                let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+                let rawLuma = Double(row[x])
+                let luminance = isVideoRange
+                    ? max(0, min(255, (rawLuma - 16) * 255 / 219))
+                    : rawLuma
                 let index = min(31, Int(luminance / 256.0 * 32.0))
                 bins[index] += 1
                 sampleCount += 1
                 if luminance >= 248 { clipped += 1 }
             }
         }
+
         guard sampleCount > 0 else { return }
         let normalized = bins.map { $0 / sampleCount }
         let highlight = clipped / sampleCount * 100
         DispatchQueue.main.async {
             self.histogram = normalized
             self.highlightPercent = highlight
+        }
+    }
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didDrop sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        DispatchQueue.main.async {
+            self.previewFrameDrops += 1
         }
     }
 }

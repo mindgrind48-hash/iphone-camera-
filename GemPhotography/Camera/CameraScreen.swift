@@ -11,7 +11,11 @@ struct CameraScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            CameraPreview(session: camera.session) { devicePoint in
+            CameraPreview(
+                session: camera.session,
+                processor: camera.livePreviewProcessor,
+                isFrontCamera: camera.isFrontCamera
+            ) { devicePoint in
                 camera.focus(at: devicePoint)
             }
             .ignoresSafeArea()
@@ -134,6 +138,8 @@ struct CameraScreen: View {
             }
             Spacer()
             Text(camera.capturePriority.rawValue.uppercased())
+            Text("•")
+            Text(String(format: "%.0f FPS", camera.previewFPS))
         }
         .font(.system(size: 9, weight: .bold, design: .monospaced))
         .foregroundStyle(.white)
