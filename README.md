@@ -1,105 +1,117 @@
 # Gem Photography
 
-**Target:** iPhone 17 Pro Max  
+**Target device:** iPhone 17 Pro Max  
 **Platform:** Native iOS / Swift / SwiftUI / AVFoundation  
 **Scope:** Still photography only. No video capture or editing.
 
-Gem Photography is an original photography app combining manual capture, capability-gated RAW workflows, non-destructive photo looks and face-region retouching. Its feature set is inspired by professional iPhone camera apps and selected Apple camera capabilities, but it does not use Apple's private Camera-app processing algorithms.
+Gem Photography is a native iPhone photography app combining manual capture, capability-gated RAW workflows, post-capture portrait retouching, film looks, custom LUTs and a Photos-library browser.
 
-## Current CI build
+## Latest verified build
 
-The Intel/Xcode 26.6 GitHub Actions pipeline has successfully:
-- Run capture-capability smoke tests.
-- Built the app for the physical iPhoneOS device target (arm64).
-- Packaged an unsigned IPA.
-- Uploaded the `GemPhotography-unsigned-ipa` workflow artifact.
+- **GitHub Actions:** [Run #51954664178 — successful](https://github.com/mindgrind48-hash/iphone-camera-/actions/runs/51954664178)
+- **Runner:** `macos-26-intel` (Intel x86_64)
+- **Xcode:** 26.6
+- **Build target:** Generic physical iPhone / `iphoneos` (arm64)
+- **CI tests:** Capture-capability smoke tests passed
+- **Packaging:** Unsigned IPA packaged and uploaded
+- **Artifact:** `GemPhotography-unsigned-ipa`
+- **Artifact ID:** `17915230315`
+- **Artifact size:** 349,193 bytes
+- **Artifact expiry:** 26 March 2027
 
-Latest successful run: https://github.com/mindgrind48-hash/iphone-camera-/actions/runs/51952367728
-
-The artifact is **unsigned**. It must be signed with a valid Apple development/distribution certificate and provisioning profile, or installed using a compatible sideloading/signing workflow. A successful CI compile is not proof of physical camera operation; device testing remains required.
+Open the Actions run above and download the `GemPhotography-unsigned-ipa` artifact. It contains an **unsigned** IPA. It is not installable as-is without signing/sideloading with a valid certificate/profile or compatible tool. The CI result proves compilation and packaging, not physical camera capture quality.
 
 ## Implemented in the current source
 
-### Capture
-- Native SwiftUI app shell and AVFoundation photo capture session.
-- Live camera preview.
-- Front/rear switching.
-- Discovery and selection of available physical rear lenses.
-- Pinch zoom and tap-to-focus / auto-exposure point.
-- Capability-gated flash.
-- Manual ISO and shutter speed when the active camera supports custom exposure.
-- Manual focus lens position and automatic focus.
+### Capture and camera controls
+- Native SwiftUI app and AVFoundation photo-capture session.
+- Live camera preview; front/rear camera switching.
+- Discovery and selection of physical rear camera devices exposed by iOS.
+- Pinch-to-zoom and tap-to-focus / auto-exposure point.
+- Flash control when supported by the active camera.
+- Manual ISO and shutter speed when the active device supports custom exposure.
+- Manual lens focus position and automatic focus.
 - Manual white-balance temperature/tint and automatic white balance.
-- HEIF, JPEG, Bayer RAW and Apple ProRAW choices when the active photo output reports support.
-- RAW + HEIF capture when supported; combined mode selects an actually available RAW subtype.
-- Maximum photo dimensions discovered from the active camera format, with resolution choices based on real supported dimensions.
-- 3 / 5 / 10 second capture timer.
-- Depth and Portrait Effects matte capture requested when supported by the active output.
-- Camera calibration data requested only when the configured output reports support.
+- Exposure compensation (EV) and auto-exposure lock.
+- Capture timer: 3 / 5 / 10 seconds.
+- Five-shot sequential burst capture.
+- Live luminance histogram and highlight-clipping percentage indicator.
 
-### Monitoring
-- Live luminance histogram.
-- Highlight clipping percentage indicator.
-- Active capture-format selector.
-- Lens selector and capture status reporting.
+### Photo formats and resolution
+- HEIF and JPEG when the active photo output reports the codec.
+- Bayer RAW DNG and Apple ProRAW when matching raw pixel formats are exposed.
+- RAW + HEIF when the active camera supports both a raw subtype and HEIF.
+- Combined RAW + HEIF chooses an actual available Bayer RAW or ProRAW subtype.
+- Resolution choices from the active camera format's supported maximum photo dimensions.
+- RAW/ProRAW modes are capability-gated; no intentional silent substitution of one RAW type for another.
+- RAW-only captures have a Core Image preview path; the source DNG is kept separately.
 
-### Editing
-- Separate original and edited image resources; an edit does not overwrite the source capture.
-- Face-rectangle-based post-capture smoothing, texture-preservation strength and blemish-softening controls.
-- Natural, Vivid, Warm, Cool, Rich Contrast, Cinematic, Chrome, Faded, Mono and Noir looks.
-- Exposure, contrast, saturation, warmth, vibrance, sharpness and vignette adjustments.
-- Save edited copies to Photos.
+### Computational and portrait capture
+- Requests depth data and Portrait Effects mattes when the configured output supports them.
+- Requests camera calibration data only when delivery is supported.
+- Three-frame auto-exposure bracketing at approximately -2 / 0 / +2 EV when the output and exposure mode support it. The three originals are saved separately; this is not an HDR merge.
 
-### Safety and capability rules
-- RAW/ProRAW modes are offered only when the active camera output reports the corresponding pixel format.
-- HEIF/JPEG modes are offered only when the output reports the corresponding codec.
-- Resolution choices come from the active format's supported maximum photo dimensions.
-- No silent RAW subtype or file-format substitution is intended.
-- No fake software aperture control.
-- Unsupported features should be unavailable, not cosmetic controls.
+### Post-capture editing
+- Non-destructive workflow: original capture is preserved and edited copies are saved separately.
+- Face-landmark-guided skin mask using Vision face contour landmarks.
+- Skin smoothing and texture-preservation strength.
+- Blemish softening.
+- Vision person-segmentation background blur (software portrait effect).
+- Built-in looks: Natural, Vivid, Warm, Cool, Rich Contrast, Cinematic, Chrome, Faded, Mono and Noir.
+- Exposure, contrast, saturation, warmth, vibrance, sharpness and vignette controls.
+- Adjustable monochrome film grain.
+- Non-destructive crop ratios: Original, 1:1, 4:3, 3:2, 16:9, 4:5 and 9:16.
+- Import standard 3D `.cube` LUTs (2–64 cube size, default 0–1 domain) and apply them to edited exports.
+- Save, apply and delete named photo recipes locally. Presets include look, colour, beauty, crop and custom LUT data.
 
-## Not yet implemented / requires further development
+### Photo library
+- Photos-library grid and single-photo detail view.
+- Reads library only when the user opens the gallery and grants read access.
+- Capture saving uses add-only permission.
+- Image dimensions, creation date and Live Photo label are displayed when available.
 
-These are roadmap items, not claims about the current build:
-- Live viewfinder beauty processing.
-- Precise semantic skin segmentation and skin-only masking that protects eyes, brows, lips, hair and clothing.
-- Exposure bracketing and automated HDR fusion.
-- Night-mode multi-frame alignment/fusion.
+## Not implemented yet / still requiring substantial work
+
+The current app is a feature-rich **development build**, not the final completion of every feature researched. These items remain roadmap work:
+
+- Live viewfinder beauty, live film looks and real-time LUT/Metal preview.
+- Production-grade semantic skin segmentation that reliably excludes all hair, eyes, brows, lips, facial hair and clothing across lighting/skin tones.
+- RGB histogram, zebra stripes, focus peaking and focus loupe.
+- Automatic HDR merge/fusion from bracket frames.
+- Multi-frame night photography, alignment and noise fusion.
 - Focus bracketing and focus stacking.
-- Zebra stripe overlay, focus peaking, focus loupe and RGB histogram.
-- Custom LUT import and user-created film recipes.
-- Grain/texture simulation and advanced HSL/curves colour grading.
-- Depth-aware portrait relighting and adjustable background blur using captured depth/mattes.
-- Photo library browser, albums, metadata viewer and non-destructive edit history.
-- Custom presets, external RAW import, panorama stitching and long-exposure compositing.
-- Full physical-device quality, thermal, RAW/ProRAW and lens-switching validation.
+- True depth-map-based portrait blur, portrait relighting and refined edge-aware hair treatment. Current background blur uses Vision person segmentation and is an approximation.
+- More advanced HSL/curves, split-toning, grain models and custom film-profile editor.
+- 1D LUTs, non-default LUT domains and live LUT preview.
+- Panorama stitching, computational long exposure, light trails and crowd removal.
+- Albums, search, full RAW metadata browser/editor, rating/flagging and full edit history.
+- Extensive physical-device validation for every camera, lens, RAW/ProRAW format, depth path, thermal condition and image-quality case.
 
-## Build and test
+## Device and API boundaries
 
-Open `GemPhotography.xcodeproj` in Xcode on macOS, select the `GemPhotography` scheme, set your signing team, and run on a physical iPhone. The current GitHub CI runs on `macos-26-intel` with Xcode 26.6 and builds for generic iPhoneOS with code signing disabled.
+- The first target is iPhone 17 Pro Max. The app checks active camera capabilities at runtime rather than assuming all iPhones expose identical APIs or formats.
+- The app does not implement a software aperture slider or claim to change the iPhone 17 Pro Max's physical aperture.
+- Third-party apps cannot call Apple's private stock-Camera Photonic Engine, Deep Fusion, Smart HDR or Photographic Styles algorithms as drop-in APIs.
+- "RAW" here means a raw format genuinely exposed by the active AVCapturePhotoOutput. It does not imply that every Apple sensor/ISP stage is bypassed.
+- Beauty and background blur currently run after capture; they are not live preview effects.
+- The successful build uses Xcode 26.6 / iOS 26.5 SDK and minimum deployment target iOS 17. It can be tested on later iOS releases when API/runtime compatibility permits, but does not compile APIs exclusive to an iOS 27.3 SDK.
 
-The CI smoke tests exercise the shared capture policy:
-- Formats are exposed only when their capabilities exist.
-- RAW + HEIF requires both a supported RAW subtype and HEIF.
-- Bayer RAW and ProRAW are treated as distinct capabilities.
-- Resolution choices are deduplicated and sorted.
-- Control values are clamped safely.
+## Build and CI
 
-Physical-device validation is still necessary for sensor data, real lens selection, shutter/ISO limits, RAW/ProRAW availability, depth delivery, image quality and thermals.
+The GitHub Actions workflow runs on `macos-26-intel` and:
+1. Verifies the Intel runner and Xcode installation.
+2. Runs `Tests/CapturePolicySmokeTests.swift` with `swiftc`.
+3. Lists the Xcode project/scheme.
+4. Builds Release for generic iPhoneOS with signing disabled.
+5. Packages and uploads an unsigned IPA artifact.
 
-## Technical boundaries
-
-- iOS 17 remains the minimum deployment target; a build made with Xcode 26.6 / iOS 26.5 SDK is intended to run on compatible newer iOS versions, including iOS 27.3, but it cannot compile against APIs exclusive to the iOS 27.3 SDK.
-- Third-party iOS apps cannot call Apple's private Photonic Engine, Deep Fusion, Smart HDR or Photographic Styles rendering pipeline as a drop-in API.
-- A third-party app cannot add a physical variable-aperture mechanism to iPhone 17 Pro Max.
-- "RAW" refers to a format genuinely exposed by the active capture output; it does not imply bypassing every Apple sensor/ISP stage.
-- The current beauty effect is a simple face-region post-capture softening implementation, not a production-grade skin segmentation model and not live preview processing.
+Open `GemPhotography.xcodeproj` in Xcode on macOS, select the `GemPhotography` scheme, configure your signing team, then run on a physical iPhone. Camera hardware is not available in the simulator. Physical-device testing remains necessary for lens availability, RAW/ProRAW output, focus, exposure, white balance, depth/mattes, thermal behavior and image quality.
 
 ## Open-source research
 
 The public [HorizonCamera](https://github.com/Eabusham2/HorizonCamera) project was inspected for AVFoundation architecture, capability checks, RAW resource handling, state management and device-test documentation. It is MIT-licensed. Gem Photography is an independent implementation; its code and assets are not copied from that repository.
 
-Product research references included Halide, Moment Pro Camera, ProCamera, Reeflex, Photon Camera, Obscura, Leica LUX, B612, Facetune, Focos, VSCO, Spectre and Camera+.
+Commercial product research references included Halide, Moment Pro Camera, ProCamera, Reeflex, Photon Camera, Obscura, Leica LUX, B612, Facetune, Focos, VSCO, Spectre and Camera+.
 
 ## Project rule
 
