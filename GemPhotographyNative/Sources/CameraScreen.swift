@@ -198,7 +198,7 @@ struct CameraScreen: View {
             quickControl(title: "BURST", value: camera.burstMode == .off ? "Off" : "\(camera.burstMode.rawValue)") {
                 showingBurstOptions = true
             }
-            .disabled(camera.captureMode == .video)
+            .disabled(camera.captureMode == .video || camera.livePhotoEnabled)
             Spacer(minLength: 8)
             quickControl(title: "FORMAT", value: camera.photoFormat == .appleProRAW ? "RAW" : camera.photoFormat.rawValue) {
                 showingFormatOptions = true

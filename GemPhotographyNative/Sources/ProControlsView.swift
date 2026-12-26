@@ -33,7 +33,7 @@ struct NativeProControlsView: View {
                             Text(mode.title).tag(mode)
                         }
                     }
-                    .disabled(camera.captureMode == .video)
+                    .disabled(camera.captureMode == .video || camera.livePhotoEnabled)
 
                     Picker("Aspect ratio", selection: Binding(
                         get: { camera.photoAspect },
