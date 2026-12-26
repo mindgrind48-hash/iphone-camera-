@@ -68,6 +68,20 @@ enum NativeTimer: Int, CaseIterable, Identifiable {
     var title: String { self == .off ? "Off" : "\(rawValue)s" }
 }
 
+enum NativeVideoResolution: String, CaseIterable, Identifiable {
+    case fourK = "4K"
+    case fullHD = "1080p"
+
+    var id: String { rawValue }
+
+    var sessionPreset: AVCaptureSession.Preset {
+        switch self {
+        case .fourK: return .hd4K3840x2160
+        case .fullHD: return .hd1920x1080
+        }
+    }
+}
+
 struct NativeCameraPreferences: Codable {
     var flashMode = NativeFlashMode.off.rawValue
     var photoFormat = NativePhotoFormat.heif.rawValue
@@ -81,4 +95,5 @@ struct NativeCameraPreferences: Codable {
     var selectedMode = NativeCaptureMode.photo.rawValue
     var selectedMegapixels = 24
     var videoFrameRate: Int? = nil
+    var videoResolution: String? = nil
 }

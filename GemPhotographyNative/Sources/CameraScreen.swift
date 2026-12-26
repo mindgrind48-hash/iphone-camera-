@@ -145,7 +145,7 @@ struct CameraScreen: View {
             Spacer()
 
             VStack(spacing: 2) {
-                Text(camera.captureMode == .video ? "4K · \(camera.videoFrameRate) FPS" : "\(camera.selectedMegapixels) MP")
+                Text(camera.captureMode == .video ? "\(camera.videoResolution.rawValue) · \(camera.videoFrameRate) FPS" : "\(camera.selectedMegapixels) MP")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                 if camera.captureMode != .video {

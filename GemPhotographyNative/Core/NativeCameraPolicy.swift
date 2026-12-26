@@ -29,7 +29,7 @@ public enum NativeCameraPolicy {
         guard minimum.isFinite, maximum.isFinite, minimum > 0, maximum >= minimum else {
             return []
         }
-        return [24, 25, 30, 48, 50, 60, 120, 240]
+        return [24, 25, 30, 48, 50, 60, 100, 120, 240]
             .filter { Double($0) >= minimum - 0.25 && Double($0) <= maximum + 0.25 }
     }
 

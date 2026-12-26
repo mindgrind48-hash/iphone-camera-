@@ -37,7 +37,7 @@ final class NativeCameraPolicyTests: XCTestCase {
         )
         XCTAssertEqual(
             NativeCameraPolicy.videoFrameRateOptions(minimum: 30, maximum: 120),
-            [30, 48, 50, 60, 120]
+            [30, 48, 50, 60, 100, 120]
         )
         XCTAssertEqual(
             NativeCameraPolicy.videoFrameRateOptions(minimum: 121, maximum: 240),

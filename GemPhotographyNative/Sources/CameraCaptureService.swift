@@ -57,6 +57,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
     @Published var manualWhiteBalanceEnabled = false
     @Published var apertureLabel = "ƒ/1.78"
     @Published var videoFrameRate = 30
+    @Published var videoResolution: NativeVideoResolution = .fourK
 
     var previewAspectRatio: CGFloat {
         if captureMode == .video {
@@ -155,7 +156,9 @@ final class CameraCaptureService: NSObject, ObservableObject {
         let input = try AVCaptureDeviceInput(device: device)
 
         session.beginConfiguration()
-        session.sessionPreset = .photo
+        let initialMode = NativeCaptureMode(rawValue: preferences.selectedMode) ?? .photo
+        let initialPreset = initialMode == .video ? videoResolution.sessionPreset : .photo
+        session.sessionPreset = session.canSetSessionPreset(initialPreset) ? initialPreset : .photo
 
         guard session.canAddInput(input) else {
             session.commitConfiguration()
@@ -360,7 +363,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         }
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            let preset: AVCaptureSession.Preset = mode == .video ? .hd4K3840x2160 : .photo
+            let preset: AVCaptureSession.Preset = mode == .video ? self.videoResolution.sessionPreset : .photo
             self.session.beginConfiguration()
             if self.session.canSetSessionPreset(preset) {
                 self.session.sessionPreset = preset
@@ -394,7 +397,45 @@ final class CameraCaptureService: NSObject, ObservableObject {
                     }
                 }
                 self.persistPreferences()
+                if mode == .video {
+                    self.setVideoFrameRate(self.videoFrameRate)
+                }
                 self.statusMessage = mode == .portrait ? "Portrait mode" : mode == .video ? "Video mode" : "Photo mode"
+            }
+        }
+    }
+
+    func setVideoResolution(_ resolution: NativeVideoResolution) {
+        guard captureMode == .video else {
+            videoResolution = resolution
+            preferences.videoResolution = resolution.rawValue
+            persistPreferences()
+            return
+        }
+
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            let preset = resolution.sessionPreset
+            guard self.session.canSetSessionPreset(preset) else {
+                DispatchQueue.main.async {
+                    self.statusMessage = "\(resolution.rawValue) video is unavailable on this camera."
+                }
+                return
+            }
+
+            self.session.beginConfiguration()
+            self.session.sessionPreset = preset
+            self.session.commitConfiguration()
+            self.publishCapabilities(for: device)
+
+            DispatchQueue.main.async {
+                self.videoResolution = resolution
+                self.preferences.videoResolution = resolution.rawValue
+                self.persistPreferences()
+                // publishCapabilities updates the frame-rate list before this
+                // main-queue block, so the selected rate is revalidated.
+                self.setVideoFrameRate(self.videoFrameRate)
+                self.statusMessage = "Video resolution: \(resolution.rawValue)"
             }
         }
     }
@@ -1100,6 +1141,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         captureMode = NativeCaptureMode(rawValue: saved.selectedMode) ?? .photo
         selectedMegapixels = saved.selectedMegapixels
         videoFrameRate = saved.videoFrameRate ?? 30
+        videoResolution = NativeVideoResolution(rawValue: saved.videoResolution ?? "") ?? .fourK
     }
 
     func persistPreferences() {
@@ -1115,6 +1157,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         preferences.selectedMode = captureMode.rawValue
         preferences.selectedMegapixels = selectedMegapixels
         preferences.videoFrameRate = videoFrameRate
+        preferences.videoResolution = videoResolution.rawValue
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         UserDefaults.standard.set(data, forKey: "GemPhotographyNative.preferences")
     }
@@ -1132,6 +1175,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         mirrorFrontPhotos = false
         captureMode = .photo
         videoFrameRate = 30
+        videoResolution = .fourK
         persistPreferences()
         setCaptureMode(.photo)
         if let maximum = availableMegapixels.last {

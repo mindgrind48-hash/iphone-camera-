@@ -39,6 +39,15 @@ struct NativeProControlsView: View {
                         .foregroundStyle(.secondary)
 
                     if camera.captureMode == .video {
+                        Picker("Video resolution", selection: Binding(
+                            get: { camera.videoResolution },
+                            set: { camera.setVideoResolution($0) }
+                        )) {
+                            ForEach(NativeVideoResolution.allCases) { resolution in
+                                Text(resolution.rawValue).tag(resolution)
+                            }
+                        }
+
                         Picker("Video frame rate", selection: Binding(
                             get: { camera.videoFrameRate },
                             set: { camera.setVideoFrameRate($0) }
@@ -47,6 +56,9 @@ struct NativeProControlsView: View {
                                 Text("\(fps) FPS").tag(fps)
                             }
                         }
+                        Text("Frame rates are filtered from the active camera format after selecting 4K or 1080p. High-frame-rate options appear only when the iPhone camera reports support.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
 
                     Toggle("Live Photo", isOn: Binding(
