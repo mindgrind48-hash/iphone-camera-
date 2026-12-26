@@ -140,8 +140,8 @@ struct CameraPreview: UIViewRepresentable {
             let metalView = MTKView(frame: .zero, device: metalDevice)
             metalView.translatesAutoresizingMaskIntoConstraints = false
             metalView.colorPixelFormat = .bgra8Unorm
-            let displayColorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
-            metalView.colorspace = displayColorSpace
+            // MTKView.colorspace is macOS-only. Display P3 is applied at
+            // CIContext.render(_:to:commandBuffer:bounds:colorSpace:) below.
             metalView.framebufferOnly = false
             metalView.enableSetNeedsDisplay = false
             metalView.isPaused = false
