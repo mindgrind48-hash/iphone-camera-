@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ManualControlsView: View {
     @ObservedObject var camera: CameraManager
+    @State private var showingPresetNamePrompt = false
+    @State private var newPresetName = ""
 
     var body: some View {
         NavigationStack {
@@ -99,6 +101,45 @@ struct ManualControlsView: View {
                     .disabled(!camera.manualWhiteBalanceEnabled)
                 }
 
+                Section("Saved presets") {
+                    Button {
+                        newPresetName = ""
+                        showingPresetNamePrompt = true
+                    } label: {
+                        Label("Save current look and beauty settings", systemImage: "bookmark")
+                    }
+
+                    if camera.savedPresets.isEmpty {
+                        Text("Your saved photo recipes will appear here.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(camera.savedPresets) { preset in
+                            HStack(spacing: 12) {
+                                Button {
+                                    camera.applyPreset(preset)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(preset.name)
+                                            .foregroundStyle(.primary)
+                                        Text("\(preset.adjustments.look.rawValue) · Skin \(Int(preset.beauty.skinSmoothing * 100))%")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                Spacer()
+                                Button(role: .destructive) {
+                                    camera.deletePreset(preset)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+
                 Section("Photographic look") {
                     Picker("Style", selection: Binding(
                         get: { camera.adjustments.look },
@@ -130,6 +171,15 @@ struct ManualControlsView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .preferredColorScheme(.dark)
+        .alert("Save photo preset", isPresented: $showingPresetNamePrompt) {
+            TextField("Preset name", text: $newPresetName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                camera.savePreset(named: newPresetName)
+            }
+        } message: {
+            Text("Save the current film look, colour settings and beauty adjustments.")
+        }
     }
 
     private func adjustmentBinding(_ keyPath: WritableKeyPath<PhotoAdjustments, Double>) -> Binding<Double> {
