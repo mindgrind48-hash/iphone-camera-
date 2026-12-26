@@ -1,0 +1,85 @@
+import XCTest
+@testable import GemPhotographyCore
+
+final class CapturePolicyTests: XCTestCase {
+    func testProcessedFormatsAreExposedOnlyWhenAvailable() {
+        XCTAssertEqual(
+            CapturePolicy.availableModeNames(
+                supportsHEIF: false,
+                supportsJPEG: true,
+                supportsBayerRAW: false,
+                supportsProRAW: false
+            ),
+            ["JPEG"]
+        )
+    }
+
+    func testRAWPlusHEIFRequiresBothCapabilities() {
+        let noProcessed = CapturePolicy.availableModeNames(
+            supportsHEIF: false,
+            supportsJPEG: true,
+            supportsBayerRAW: true,
+            supportsProRAW: false
+        )
+        XCTAssertFalse(noProcessed.contains("RAW + HEIF"))
+
+        let bothAvailable = CapturePolicy.availableModeNames(
+            supportsHEIF: true,
+            supportsJPEG: true,
+            supportsBayerRAW: true,
+            supportsProRAW: false
+        )
+        XCTAssertTrue(bothAvailable.contains("RAW + HEIF"))
+    }
+
+    func testProRAWIsNeverInventedWithoutAProRAWPixelFormat() {
+        let formats = CapturePolicy.availableModeNames(
+            supportsHEIF: true,
+            supportsJPEG: true,
+            supportsBayerRAW: true,
+            supportsProRAW: false
+        )
+        XCTAssertFalse(formats.contains("Apple ProRAW"))
+        XCTAssertTrue(formats.contains("Bayer RAW"))
+    }
+
+    func testProRAWAndBayerRAWAreDistinctCapabilities() {
+        let formats = CapturePolicy.availableModeNames(
+            supportsHEIF: true,
+            supportsJPEG: true,
+            supportsBayerRAW: false,
+            supportsProRAW: true
+        )
+        XCTAssertTrue(formats.contains("Apple ProRAW"))
+        XCTAssertFalse(formats.contains("Bayer RAW"))
+        XCTAssertTrue(formats.contains("RAW + HEIF"))
+    }
+
+    func testClampHandlesBothBoundsAndNonFiniteValues() {
+        XCTAssertEqual(CapturePolicy.clamp(-5, lower: 0, upper: 1), 0)
+        XCTAssertEqual(CapturePolicy.clamp(5, lower: 0, upper: 1), 1)
+        XCTAssertEqual(CapturePolicy.clamp(0.4, lower: 0, upper: 1), 0.4)
+        XCTAssertEqual(CapturePolicy.clamp(.infinity, lower: 0, upper: 1), 0)
+    }
+
+    func testResolutionOptionsAreUniqueAndSortedByPixelArea() {
+        let options = [
+            PhotoSizeOption(width: 4032, height: 3024),
+            PhotoSizeOption(width: 1920, height: 1080),
+            PhotoSizeOption(width: 4032, height: 3024),
+            PhotoSizeOption(width: 8064, height: 6048)
+        ]
+        let sorted = CapturePolicy.sortedResolutions(options)
+        XCTAssertEqual(sorted.count, 3)
+        XCTAssertEqual(sorted.first?.megapixels, 2)
+        XCTAssertEqual(sorted.last?.megapixels, 48)
+    }
+
+    func testRAWModeClassification() {
+        XCTAssertTrue(CapturePolicy.isRawMode("Bayer RAW"))
+        XCTAssertTrue(CapturePolicy.isRawMode("Apple ProRAW"))
+        XCTAssertTrue(CapturePolicy.isRawMode("RAW + HEIF"))
+        XCTAssertFalse(CapturePolicy.isRawMode("HEIF"))
+        XCTAssertFalse(CapturePolicy.isRawMode("JPEG"))
+    }
+}
