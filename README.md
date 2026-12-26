@@ -142,3 +142,58 @@ Commercial product research references included Halide, Moment Pro Camera, ProCa
 ## Project rule
 
 **Photography only. Preserve originals. Capability-check everything. Never fake a feature.**
+
+## Live photographic processing implementation — feature branch
+
+Branch: \`feat/live-photo-processing-engine\`
+
+The feature branch adds an AVFoundation video-data-output path which feeds a bounded latest-frame processor. A MetalKit view renders the Core Image result in Display P3. The same Core Image grading function is used for the live preview and for the full-resolution edited export. The untouched camera capture remains stored separately.
+
+### Implemented in the branch
+
+- Live colour/style preview: exposure, highlight/shadow adjustment, contrast, saturation, vibrance, temperature, tint, look intensity, 3D LUT intensity, skin warmth, redness reduction, texture, glow, sharpness, vignette and grain.
+- Live skin smoothing and blemish softening using a throttled Vision face-landmark mask. Face analysis runs periodically on a reduced image; the live processing image is capped at a 1920-pixel maximum dimension before rendering.
+- Texture preservation is applied after smoothing as controlled detail restoration. The UI exposes smoothing and texture preservation independently.
+- The video output uses a bi-planar 420 video-range format rather than forced BGRA conversion. Late frames are discarded and the processor keeps the latest processed frame rather than accumulating an unbounded queue.
+- The Photography Studio contains a small live processed preview above the scrollable controls, so slider changes remain visible while settings are open.
+- Actual Metal-rendered FPS and dropped source frames are shown as separate diagnostics.
+- Colour processing uses an explicit Display P3 working/output colour space for still exports and the iOS CAMetalLayer colour-space property for preview output.
+- Edited exports retain source ImageIO metadata where supported. Original HEIF/JPEG/RAW capture bytes remain separate; RAW rendering to an edited companion is best-effort and never replaces the DNG.
+- Camera preferences, look controls and beauty settings persist. Saved presets and imported LUTs update the live preview.
+
+### Compatibility reference and honest limits
+
+Apple's [iPhone 18 Pro Max technical specifications](https://www.apple.com/in/iphone-18-pro/specs/) list a 48MP Main camera with a physical variable-aperture mechanism, 48MP Ultra Wide and 48MP Telephoto cameras, 8x optical-quality zoom, Adaptive True Tone flash, Pro camera controls, Photographic Styles 3, Focus/Depth Control portraits, Night mode, 48MP macro, ProRAW and wide-colour Live Photos. The front camera is 18MP Center Stage with autofocus, Retina Flash and its own photo features.
+
+Apple's [iPhone 17 Pro Max specifications](https://support.apple.com/en-in/125091) show that the target device already has a 48MP triple-camera system, 24MP/48MP high-resolution capture choices, 12MP 2x/8x optical-quality framing, ProRAW, Live Photos, 48MP macro and many overlapping photo functions. Its Main camera has a fixed ƒ/1.78 aperture, not the iPhone 18 Pro's selectable physical apertures.
+
+| iPhone 18 feature | Gem Photography status on iPhone 17 Pro Max |
+|---|---|
+| 48MP Main / Ultra Wide / Telephoto capture hardware | Available only to the extent exposed by the iPhone 17 camera hardware and active AVFoundation format |
+| 24MP / 48MP still capture | Native hardware-supported modes where the selected camera exposes them |
+| 12MP export | Software downsample from original; not a new sensor mode |
+| Variable Main-camera aperture | Hardware-only; not replicated |
+| Adaptive True Tone flash / Retina front flash | Hardware-only features; not recreated as genuine flash hardware |
+| Photonic Engine / Deep Fusion / Smart HDR 5 | Apple's system processing; not available as public third-party drop-in algorithms or a global on/off switch |
+| Photographic Styles 3 texture/grain/colour experience | Independent adjustable software style approximation; not Apple's proprietary algorithm |
+| Skin smoothing, texture and colour adjustments | Independent live software processing using Vision face landmarks and Core Image |
+| Preview and final edited-photo grading | Shared software grading pipeline; preview/still ISP input can differ, so pixel identity is not guaranteed |
+| Live Photos, RAW/ProRAW, HEIF/JPEG | Preserved where supported by the active device/output and current capture mode |
+
+### Processing and image-quality limitations
+
+- The face mask uses Vision face landmarks, not a trained semantic skin segmentation model. It can include or miss hair, facial hair, skin/background boundaries and other regions in difficult scenes. This is an initial live implementation, not production-grade semantic skin detection.
+- Blemish reduction is a masked denoise approximation; it does not perform semantic blemish detection.
+- Background blur remains post-capture.
+- Preview video frames and still photos are separate AVFoundation outputs. They may differ in ISP noise reduction, white balance, exposure and image detail. The shared grading stage improves look consistency but cannot guarantee pixel-identical output.
+- The Natural Reference look is an independent colour profile, not Apple's Photographic Styles implementation.
+- There is no genuine global SDR/HDR switch in the current public AVFoundation implementation. Capture quality priority is not an HDR toggle; virtual-device fusion does not disable all Apple ISP processing.
+- Actual preview FPS, memory use, sustained thermal behaviour, skin-mask quality, Live Photo pairing, RAW output and final image quality still require physical iPhone 17 Pro Max testing.
+
+### Build status
+
+GitHub Actions [run #64](https://github.com/mindgrind48-hash/iphone-camera-/actions/runs/51964121205) successfully passed the Swift Package tests, capture-policy smoke tests, Xcode scheme check, generic iPhoneOS Release build, app-bundle validation, IPA packaging and IPA metadata validation for commit \`ab63fce667c113d46a90ed875b554a05e48a9fdd\`.
+
+The subsequent feature-branch revision adds the settings mini-preview, explicit wide-colour still-rendering configuration, source metadata preservation and the complete source-export artifact step. Its own CI run must pass before that exact newer revision is called verified.
+
+The IPA is unsigned and must be signed by Sideloadly or another signing workflow. A successful generic iPhoneOS build is not physical-device runtime validation.
