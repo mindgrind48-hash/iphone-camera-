@@ -82,6 +82,25 @@ enum PhotoProcessor {
                 kCIInputSharpnessKey: max(0, min(1, adjustments.sharpness))
             ])
         }
+        if adjustments.grainAmount > 0.001,
+           let randomImage = CIFilter(name: "CIRandomGenerator")?.outputImage {
+            let opacity = max(0, min(1, adjustments.grainAmount)) * 0.22
+            let grain = randomImage
+                .cropped(to: extent)
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 0,
+                    kCIInputContrastKey: 0.45
+                ])
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                    "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: opacity)
+                ])
+                .cropped(to: extent)
+            image = grain.applyingFilter("CISoftLightBlendMode", parameters: [
+                kCIInputBackgroundImageKey: image
+            ]).cropped(to: extent)
+        }
+
         if adjustments.vignette > 0.001 {
             image = image.applyingFilter("CIVignette", parameters: [
                 kCIInputIntensityKey: max(0, min(1.5, adjustments.vignette)),
