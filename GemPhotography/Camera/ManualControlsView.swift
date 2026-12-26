@@ -30,6 +30,18 @@ struct ManualControlsView: View {
                 }
 
                 Section("Exposure") {
+                    valueSlider("Exposure compensation", value: Binding(
+                        get: { camera.exposureBias },
+                        set: { camera.setExposureBias($0) }
+                    ), range: camera.exposureBiasRange, suffix: " EV", format: { String(format: "%+.1f", $0) })
+                    .disabled(camera.manualExposureEnabled || camera.exposureLocked)
+
+                    Toggle("Lock auto exposure", isOn: Binding(
+                        get: { camera.exposureLocked },
+                        set: { camera.setExposureLock($0) }
+                    ))
+                    .disabled(camera.manualExposureEnabled)
+
                     Toggle("Automatic exposure", isOn: Binding(
                         get: { !camera.manualExposureEnabled },
                         set: { enabled in
