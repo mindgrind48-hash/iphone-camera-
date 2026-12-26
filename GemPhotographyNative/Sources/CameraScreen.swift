@@ -85,6 +85,9 @@ struct CameraScreen: View {
         .onChange(of: camera.levelEnabled) { _, enabled in
             if enabled { level.start() } else { level.stop() }
         }
+        .onChange(of: camera.isFrontCamera) { _, _ in
+            zoomAtGestureStart = camera.zoomFactor
+        }
         .sheet(isPresented: $showingProControls) {
             NativeProControlsView(camera: camera)
                 .presentationDetents([.medium, .large])
@@ -275,6 +278,7 @@ struct CameraScreen: View {
         HStack(spacing: 11) {
             ForEach(camera.zoomStops, id: \.self) { value in
                 Button {
+                    zoomAtGestureStart = value
                     camera.setZoom(value)
                 } label: {
                     Text(value == value.rounded() ? "\(Int(value))×" : String(format: "%.1f×", value))

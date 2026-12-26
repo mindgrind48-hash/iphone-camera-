@@ -917,9 +917,19 @@ final class CameraCaptureService: NSObject, ObservableObject {
 
     private func performPhotoCapture() {
         sessionQueue.async { [weak self] in
-            guard let self, self.session.isRunning, !self.isCapturing else { return }
+            guard let self else { return }
+            guard self.session.isRunning, !self.isCapturing else {
+                DispatchQueue.main.async {
+                    self.finishBurstSequence()
+                    self.statusMessage = "Camera is not ready for capture."
+                }
+                return
+            }
             guard let settings = self.makePhotoSettings() else {
-                DispatchQueue.main.async { self.statusMessage = "The selected format is unavailable." }
+                DispatchQueue.main.async {
+                    self.finishBurstSequence()
+                    self.statusMessage = "The selected format is unavailable."
+                }
                 return
             }
 
