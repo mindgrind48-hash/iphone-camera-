@@ -33,6 +33,10 @@ struct NativeProControlsView: View {
                             Text(aspect.rawValue).tag(aspect)
                         }
                     }
+                    .disabled(!camera.canSelectPhotoAspect)
+                    Text("Aspect cropping is disabled in Portrait and Live Photo modes to keep embedded depth/matte and paired-video resources intact. Video uses its native 16:9 frame.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
 
                     if camera.captureMode == .video {
                         Picker("Video frame rate", selection: Binding(

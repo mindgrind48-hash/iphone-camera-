@@ -58,6 +58,20 @@ final class CameraCaptureService: NSObject, ObservableObject {
     @Published var apertureLabel = "ƒ/1.78"
     @Published var videoFrameRate = 30
 
+    var previewAspectRatio: CGFloat {
+        if captureMode == .video {
+            return NativePhotoAspect.sixteenNine.ratio
+        }
+        if captureMode == .portrait || livePhotoEnabled {
+            return NativePhotoAspect.fourThree.ratio
+        }
+        return photoAspect.ratio
+    }
+
+    var canSelectPhotoAspect: Bool {
+        captureMode == .photo && !livePhotoEnabled
+    }
+
     private let sessionQueue = DispatchQueue(label: "com.mindgrind48.gemphotographynative.session", qos: .userInitiated)
     private let analysisQueue = DispatchQueue(label: "com.mindgrind48.gemphotographynative.analysis", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
@@ -356,6 +370,10 @@ final class CameraCaptureService: NSObject, ObservableObject {
             }
             DispatchQueue.main.async {
                 self.captureMode = mode
+                if mode == .portrait {
+                    self.photoAspect = .fourThree
+                    self.preferences.photoAspect = NativePhotoAspect.fourThree.rawValue
+                }
                 self.persistPreferences()
                 self.statusMessage = mode == .portrait ? "Portrait mode" : mode == .video ? "Video mode" : "Photo mode"
             }
@@ -495,6 +513,10 @@ final class CameraCaptureService: NSObject, ObservableObject {
     }
 
     func setAspect(_ aspect: NativePhotoAspect) {
+        guard canSelectPhotoAspect else {
+            statusMessage = "Aspect cropping is unavailable in Portrait, Video or Live Photo mode."
+            return
+        }
         photoAspect = aspect
         preferences.photoAspect = aspect.rawValue
         persistPreferences()
@@ -553,6 +575,10 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 DispatchQueue.main.async {
                     self.isLivePhotoAvailable = supported
                     self.livePhotoEnabled = supported && self.audioInput != nil
+                    if self.livePhotoEnabled {
+                        self.photoAspect = .fourThree
+                        self.preferences.photoAspect = NativePhotoAspect.fourThree.rawValue
+                    }
                     self.preferences.livePhotoEnabled = self.livePhotoEnabled
                     self.persistPreferences()
                     if !self.livePhotoEnabled {

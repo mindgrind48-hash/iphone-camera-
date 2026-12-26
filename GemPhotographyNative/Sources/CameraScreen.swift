@@ -10,6 +10,7 @@ struct CameraScreen: View {
     @State private var showingFormatOptions = false
     @State private var showingTimerOptions = false
     @State private var showingAspectOptions = false
+    @State private var zoomAtGestureStart: Double = 1
 
     var body: some View {
         ZStack {
@@ -193,6 +194,7 @@ struct CameraScreen: View {
             quickControl(title: "RATIO", value: camera.photoAspect.rawValue) {
                 showingAspectOptions = true
             }
+            .disabled(!camera.canSelectPhotoAspect)
             Spacer(minLength: 8)
             quickControl(title: "GRID", value: camera.gridEnabled ? "On" : "Off") {
                 camera.gridEnabled.toggle()
@@ -222,7 +224,16 @@ struct CameraScreen: View {
     private var viewfinder: some View {
         GeometryReader { geometry in
             NativeCameraPreview(camera: camera)
-                .aspectRatio(camera.photoAspect.ratio, contentMode: .fit)
+                .aspectRatio(camera.previewAspectRatio, contentMode: .fit)
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .onChanged { value in
+                            camera.setZoom(zoomAtGestureStart * Double(value.magnification))
+                        }
+                        .onEnded { _ in
+                            zoomAtGestureStart = camera.zoomFactor
+                        }
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     if camera.gridEnabled {
