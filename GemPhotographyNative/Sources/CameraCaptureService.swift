@@ -656,6 +656,8 @@ final class CameraCaptureService: NSObject, ObservableObject {
                     self.isLivePhotoAvailable = supported
                     self.livePhotoEnabled = supported && self.audioInput != nil
                     if self.livePhotoEnabled {
+                        self.burstMode = .off
+                        self.preferences.burstCount = NativeBurstMode.off.rawValue
                         self.photoAspect = .fourThree
                         self.preferences.photoAspect = NativePhotoAspect.fourThree.rawValue
                     }
@@ -900,8 +902,12 @@ final class CameraCaptureService: NSObject, ObservableObject {
     }
 
     func setBurstMode(_ mode: NativeBurstMode) {
-        guard captureMode != .video else {
-            statusMessage = "Burst capture is available in Photo and Portrait modes."
+        guard captureMode != .video, !livePhotoEnabled else {
+            statusMessage = "Burst capture is unavailable in Video and Live Photo modes."
+            return
+        }
+        guard !isCapturing, !burstSessionActive, countdown == nil else {
+            statusMessage = "Wait for the current capture sequence to finish."
             return
         }
         burstMode = mode
@@ -1042,6 +1048,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 if let livePhotoMovieURL { try? FileManager.default.removeItem(at: livePhotoMovieURL) }
                 DispatchQueue.main.async {
                     self.isCapturing = false
+                    self.finishBurstSequence()
                     self.statusMessage = "Allow Photos access to save your capture."
                 }
                 return
