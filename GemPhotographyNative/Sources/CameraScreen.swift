@@ -9,6 +9,7 @@ struct CameraScreen: View {
     @State private var showingFlashOptions = false
     @State private var showingFormatOptions = false
     @State private var showingTimerOptions = false
+    @State private var showingBurstOptions = false
     @State private var showingAspectOptions = false
     @State private var zoomAtGestureStart: Double = 1
 
@@ -111,6 +112,11 @@ struct CameraScreen: View {
                 Button(timer.title) { camera.setTimer(timer) }
             }
         }
+        .confirmationDialog("Burst", isPresented: $showingBurstOptions, titleVisibility: .visible) {
+            ForEach(NativeBurstMode.allCases) { mode in
+                Button(mode.title) { camera.setBurstMode(mode) }
+            }
+        }
         .confirmationDialog("Aspect ratio", isPresented: $showingAspectOptions, titleVisibility: .visible) {
             ForEach(NativePhotoAspect.allCases) { aspect in
                 Button(aspect.rawValue) { camera.setAspect(aspect) }
@@ -188,6 +194,11 @@ struct CameraScreen: View {
             quickControl(title: "TIMER", value: camera.timer.title) {
                 showingTimerOptions = true
             }
+            Spacer(minLength: 8)
+            quickControl(title: "BURST", value: camera.burstMode == .off ? "Off" : "\(camera.burstMode.rawValue)") {
+                showingBurstOptions = true
+            }
+            .disabled(camera.captureMode == .video)
             Spacer(minLength: 8)
             quickControl(title: "FORMAT", value: camera.photoFormat == .appleProRAW ? "RAW" : camera.photoFormat.rawValue) {
                 showingFormatOptions = true

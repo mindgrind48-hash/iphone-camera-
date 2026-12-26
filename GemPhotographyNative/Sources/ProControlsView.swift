@@ -25,6 +25,16 @@ struct NativeProControlsView: View {
                         }
                     }
 
+                    Picker("Burst", selection: Binding(
+                        get: { camera.burstMode },
+                        set: { camera.setBurstMode($0) }
+                    )) {
+                        ForEach(NativeBurstMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .disabled(camera.captureMode == .video)
+
                     Picker("Aspect ratio", selection: Binding(
                         get: { camera.photoAspect },
                         set: { camera.setAspect($0) }

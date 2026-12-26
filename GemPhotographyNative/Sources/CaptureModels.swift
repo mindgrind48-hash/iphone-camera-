@@ -68,6 +68,16 @@ enum NativeTimer: Int, CaseIterable, Identifiable {
     var title: String { self == .off ? "Off" : "\(rawValue)s" }
 }
 
+enum NativeBurstMode: Int, CaseIterable, Identifiable {
+    case off = 1
+    case three = 3
+    case five = 5
+    case ten = 10
+
+    var id: Int { rawValue }
+    var title: String { self == .off ? "Off" : "\(rawValue) shots" }
+}
+
 enum NativeVideoResolution: String, CaseIterable, Identifiable {
     case fourK = "4K"
     case fullHD = "1080p"
@@ -96,4 +106,5 @@ struct NativeCameraPreferences: Codable {
     var selectedMegapixels = 24
     var videoFrameRate: Int? = nil
     var videoResolution: String? = nil
+    var burstCount: Int? = nil
 }

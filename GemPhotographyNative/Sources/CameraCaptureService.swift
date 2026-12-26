@@ -33,6 +33,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
     @Published var photoAspect: NativePhotoAspect = .fourThree
     @Published var flashMode: NativeFlashMode = .off
     @Published var timer: NativeTimer = .off
+    @Published var burstMode: NativeBurstMode = .off
     @Published var livePhotoEnabled = false
     @Published var gridEnabled = false
     @Published var levelEnabled = true
@@ -85,6 +86,8 @@ final class CameraCaptureService: NSObject, ObservableObject {
     private var selectedPhotoDimensions: CMVideoDimensions?
     private var requestedCaptureAngle: CGFloat = 0
     private var countdownWorkItem: DispatchWorkItem?
+    private var burstShotsRemaining = 0
+    private var burstSessionActive = false
     private var preferences = NativeCameraPreferences()
     private var didConfigureSession = false
 
@@ -115,6 +118,8 @@ final class CameraCaptureService: NSObject, ObservableObject {
 
     func stop() {
         countdownWorkItem?.cancel()
+        burstSessionActive = false
+        burstShotsRemaining = 0
         sessionQueue.async { [weak self] in
             guard let self else { return }
             if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
@@ -850,12 +855,27 @@ final class CameraCaptureService: NSObject, ObservableObject {
             statusMessage = "Switch to Photo or Portrait to take a still image."
             return
         }
+        guard !isCapturing, !burstSessionActive else {
+            statusMessage = "The current capture sequence is still running."
+            return
+        }
         guard timer.rawValue > 0 else {
-            performPhotoCapture()
+            beginStillCaptureSequence()
             return
         }
         countdownWorkItem?.cancel()
         beginCountdown(timer.rawValue)
+    }
+
+    private func beginStillCaptureSequence() {
+        burstShotsRemaining = max(0, burstMode.rawValue - 1)
+        burstSessionActive = burstShotsRemaining > 0
+        performPhotoCapture()
+    }
+
+    private func finishBurstSequence() {
+        burstShotsRemaining = 0
+        burstSessionActive = false
     }
 
     private func beginCountdown(_ remaining: Int) {
@@ -866,7 +886,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 self.beginCountdown(remaining - 1)
             } else {
                 self.countdown = nil
-                self.performPhotoCapture()
+                self.beginStillCaptureSequence()
             }
         }
         countdownWorkItem = work
@@ -877,6 +897,16 @@ final class CameraCaptureService: NSObject, ObservableObject {
         countdownWorkItem?.cancel()
         countdownWorkItem = nil
         countdown = nil
+    }
+
+    func setBurstMode(_ mode: NativeBurstMode) {
+        guard captureMode != .video else {
+            statusMessage = "Burst capture is available in Photo and Portrait modes."
+            return
+        }
+        burstMode = mode
+        preferences.burstCount = mode.rawValue
+        persistPreferences()
     }
 
     private func performPhotoCapture() {
@@ -960,6 +990,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
             if let url = result.livePhotoMovieURL { try? FileManager.default.removeItem(at: url) }
             DispatchQueue.main.async {
                 self.isCapturing = false
+                self.finishBurstSequence()
                 self.statusMessage = error.localizedDescription
             }
             return
@@ -970,6 +1001,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
             if let url = result.livePhotoMovieURL { try? FileManager.default.removeItem(at: url) }
             DispatchQueue.main.async {
                 self.isCapturing = false
+                self.finishBurstSequence()
                 self.statusMessage = "The camera returned no image data."
             }
             return
@@ -1044,8 +1076,19 @@ final class CameraCaptureService: NSObject, ObservableObject {
                     if let imageData {
                         self.latestPhoto = UIImage(data: imageData)
                     }
-                    self.statusMessage = error?.localizedDescription ??
-                        (success ? "Saved to Photos" : "Capture could not be saved")
+
+                    if success && self.burstShotsRemaining > 0 {
+                        self.burstShotsRemaining -= 1
+                        let remaining = self.burstShotsRemaining
+                        self.statusMessage = "Burst capture · \(remaining) remaining"
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            self.performPhotoCapture()
+                        }
+                    } else {
+                        self.finishBurstSequence()
+                        self.statusMessage = error?.localizedDescription ??
+                            (success ? "Saved to Photos" : "Capture could not be saved")
+                    }
                 }
             }
         }
@@ -1148,6 +1191,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         selectedMegapixels = saved.selectedMegapixels
         videoFrameRate = saved.videoFrameRate ?? 30
         videoResolution = NativeVideoResolution(rawValue: saved.videoResolution ?? "") ?? .fourK
+        burstMode = NativeBurstMode(rawValue: saved.burstCount ?? 1) ?? .off
     }
 
     func persistPreferences() {
@@ -1164,6 +1208,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         preferences.selectedMegapixels = selectedMegapixels
         preferences.videoFrameRate = videoFrameRate
         preferences.videoResolution = videoResolution.rawValue
+        preferences.burstCount = burstMode.rawValue
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         UserDefaults.standard.set(data, forKey: "GemPhotographyNative.preferences")
     }
@@ -1182,6 +1227,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         captureMode = .photo
         videoFrameRate = 30
         videoResolution = .fourK
+        burstMode = .off
         persistPreferences()
         setCaptureMode(.photo)
         if let maximum = availableMegapixels.last {
