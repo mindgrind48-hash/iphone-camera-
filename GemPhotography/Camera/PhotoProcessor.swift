@@ -205,58 +205,122 @@ enum PhotoProcessor {
     }
 
     private static func smoothDetectedFaces(in image: CIImage, settings: BeautySettings) -> CIImage {
-        let request = VNDetectFaceRectanglesRequest()
+        let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(ciImage: image, options: [:])
         do {
             try handler.perform([request])
         } catch {
             return image
         }
-        guard let faces = request.results, !faces.isEmpty else { return image }
-
-        let extent = image.extent
-        var mask = CIImage(color: .black).cropped(to: extent)
-        for face in faces {
-            let bounds = face.boundingBox
-            let insetX = bounds.width * 0.08
-            let insetY = bounds.height * 0.08
-            let faceRect = CGRect(
-                x: extent.minX + (bounds.minX + insetX) * extent.width,
-                y: extent.minY + (bounds.minY + insetY) * extent.height,
-                width: (bounds.width - insetX * 2) * extent.width,
-                height: (bounds.height - insetY * 2) * extent.height
-            ).integral
-            guard faceRect.width > 2, faceRect.height > 2 else { continue }
-
-            let patch = CIImage(color: .white)
-                .cropped(to: faceRect)
-                .applyingFilter("CIGaussianBlur", parameters: [
-                    kCIInputRadiusKey: max(8, faceRect.width * 0.055)
-                ])
-                .cropped(to: extent)
-            mask = patch.applyingFilter("CIMaximumCompositing", parameters: [
-                kCIInputBackgroundImageKey: mask
-            ]).cropped(to: extent)
+        guard let faces = request.results, !faces.isEmpty,
+              let mask = makeFaceSkinMask(faces: faces, extent: image.extent) else {
+            return image
         }
 
+        let extent = image.extent
         let strength = max(0, min(1, settings.skinSmoothing))
         guard strength > 0.001 else { return image }
-        let blurRadius = CGFloat(0.5 + strength * (1.7 + (1 - settings.texturePreservation) * 2.2))
+
+        // More texture preservation reduces both blur strength and radius.
+        let preservedTexture = max(0, min(1, settings.texturePreservation))
+        let effectiveStrength = strength * (1 - preservedTexture * 0.65)
+        let blurRadius = CGFloat(0.6 + effectiveStrength * 3.2)
         let softened = image.applyingFilter("CIGaussianBlur", parameters: [
             kCIInputRadiusKey: blurRadius
         ]).cropped(to: extent)
-        let blended = softened.applyingFilter("CIBlendWithMask", parameters: [
+        var result = softened.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: image,
             kCIInputMaskImageKey: mask
         ]).cropped(to: extent)
 
         if settings.blemishSoftening > 0.001 {
-            let detail = blended.applyingFilter("CINoiseReduction", parameters: [
-                "inputNoiseLevel": settings.blemishSoftening * 0.08,
-                "inputSharpness": 0.6
+            let denoised = image.applyingFilter("CINoiseReduction", parameters: [
+                "inputNoiseLevel": max(0, min(1, settings.blemishSoftening)) * 0.06,
+                "inputSharpness": 0.65
             ]).cropped(to: extent)
-            return detail
+            result = denoised.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: result,
+                kCIInputMaskImageKey: mask
+            ]).cropped(to: extent)
         }
-        return blended
+        return result
+    }
+
+    private static func makeFaceSkinMask(
+        faces: [VNFaceObservation],
+        extent: CGRect
+    ) -> CIImage? {
+        let width = Int(extent.width.rounded(.down))
+        let height = Int(extent.height.rounded(.down))
+        guard width > 0, height > 0,
+              let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+              ) else {
+            return nil
+        }
+
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+
+        func imagePoint(_ point: CGPoint, in face: VNFaceObservation) -> CGPoint {
+            let box = face.boundingBox
+            return CGPoint(
+                x: (box.minX + point.x * box.width) * extent.width,
+                y: (box.minY + point.y * box.height) * extent.height
+            )
+        }
+
+        func path(for region: VNFaceLandmarkRegion2D, face: VNFaceObservation) -> CGPath? {
+            let points = region.normalizedPoints.map { imagePoint($0, in: face) }
+            guard let first = points.first, points.count >= 3 else { return nil }
+            let result = CGMutablePath()
+            result.move(to: first)
+            for point in points.dropFirst() { result.addLine(to: point) }
+            result.closeSubpath()
+            return result
+        }
+
+        for face in faces {
+            guard let contour = face.landmarks?.faceContour,
+                  let facePath = path(for: contour, face: face) else {
+                continue
+            }
+            context.addPath(facePath)
+            context.fillPath()
+
+            // Keep fine facial features sharp rather than blurring eyes, brows, or lips.
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            let protectedRegions = [
+                face.landmarks?.leftEye,
+                face.landmarks?.rightEye,
+                face.landmarks?.leftEyebrow,
+                face.landmarks?.rightEyebrow,
+                face.landmarks?.outerLips,
+                face.landmarks?.innerLips
+            ]
+            for region in protectedRegions.compactMap({ $0 }) {
+                if let regionPath = path(for: region, face: face) {
+                    context.addPath(regionPath)
+                    context.fillPath()
+                }
+            }
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+        }
+
+        guard let cgImage = context.makeImage() else { return nil }
+        let baseMask = CIImage(cgImage: cgImage)
+            .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+        return baseMask
+            .applyingFilter("CIGaussianBlur", parameters: [
+                kCIInputRadiusKey: max(1, extent.width * 0.0015)
+            ])
+            .cropped(to: extent)
     }
 }
