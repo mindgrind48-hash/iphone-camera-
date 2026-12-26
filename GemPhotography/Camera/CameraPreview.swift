@@ -1,19 +1,155 @@
 import AVFoundation
+import CoreImage
+import CoreVideo
+import Metal
+import MetalKit
 import SwiftUI
 import UIKit
+import Vision
+
+/// One-frame, latest-value preview processor. It never builds an unbounded frame queue.
+final class LivePreviewProcessor {
+    private let lock = NSLock()
+    private var latestImage: CIImage?
+    private var adjustments = PhotoAdjustments()
+    private var beauty = BeautySettings()
+    private var cachedFaceMask: CIImage?
+    private var frameCount = 0
+
+    func update(adjustments: PhotoAdjustments, beauty: BeautySettings) {
+        lock.lock()
+        self.adjustments = adjustments
+        self.beauty = beauty
+        lock.unlock()
+    }
+
+    func process(pixelBuffer: CVPixelBuffer) {
+        let input = CIImage(cvPixelBuffer: pixelBuffer)
+        guard !input.extent.isEmpty else { return }
+
+        lock.lock()
+        frameCount += 1
+        let shouldRefreshMask = frameCount % 8 == 0
+        let currentAdjustments = adjustments
+        let currentBeauty = beauty
+        var faceMask = cachedFaceMask
+        lock.unlock()
+
+        let wantsFaceMask = currentBeauty.skinSmoothing > 0.001 ||
+            currentBeauty.blemishSoftening > 0.001 ||
+            abs(currentAdjustments.skinTone) > 0.001 ||
+            currentAdjustments.skinRedness > 0.001
+
+        if wantsFaceMask && shouldRefreshMask {
+            let request = VNDetectFaceLandmarksRequest()
+            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, options: [:])
+            let refreshedMask: CIImage?
+            do {
+                try handler.perform([request])
+                if let faces = request.results, !faces.isEmpty {
+                    refreshedMask = PhotoProcessor.makeFaceSkinMask(
+                        faces: faces,
+                        extent: input.extent
+                    )
+                } else {
+                    refreshedMask = nil
+                }
+            } catch {
+                refreshedMask = nil
+            }
+            faceMask = refreshedMask
+            lock.lock()
+            cachedFaceMask = refreshedMask
+            lock.unlock()
+        } else if !wantsFaceMask {
+            faceMask = nil
+            lock.lock()
+            cachedFaceMask = nil
+            lock.unlock()
+        }
+
+        // Keep viewfinder processing bounded; the original camera frame stays untouched.
+        let longest = max(input.extent.width, input.extent.height)
+        let scale = longest > 1920 ? 1920 / longest : 1
+        let previewImage = scale < 1
+            ? input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            : input
+        let scaledMask: CIImage?
+        if let faceMask, scale < 1 {
+            scaledMask = faceMask.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        } else {
+            scaledMask = faceMask
+        }
+
+        let processed = PhotoProcessor.makeLivePreviewImage(
+            source: previewImage,
+            adjustments: currentAdjustments,
+            beauty: currentBeauty,
+            faceMask: scaledMask
+        )
+        lock.lock()
+        latestImage = processed
+        lock.unlock()
+    }
+
+    func currentImage() -> CIImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        return latestImage
+    }
+
+    func reset() {
+        lock.lock()
+        latestImage = nil
+        cachedFaceMask = nil
+        frameCount = 0
+        lock.unlock()
+    }
+}
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    let processor: LivePreviewProcessor
+    let isFrontCamera: Bool
     let onFocus: (CGPoint) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onFocus: onFocus)
+        Coordinator(processor: processor, onFocus: onFocus)
     }
 
     func makeUIView(context: Context) -> PreviewContainerView {
         let view = PreviewContainerView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
+        view.previewLayer.opacity = 0
+        configurePreviewConnection(view.previewLayer.connection)
+
+        if let metalDevice = MTLCreateSystemDefaultDevice() {
+            let metalView = MTKView(frame: .zero, device: metalDevice)
+            metalView.translatesAutoresizingMaskIntoConstraints = false
+            metalView.colorPixelFormat = .bgra8Unorm
+            let displayColorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+            metalView.colorspace = displayColorSpace
+            metalView.framebufferOnly = false
+            metalView.enableSetNeedsDisplay = false
+            metalView.isPaused = false
+            metalView.preferredFramesPerSecond = 30
+            metalView.clearColor = MTLClearColorMake(0, 0, 0, 1)
+            metalView.isOpaque = true
+            metalView.isUserInteractionEnabled = false
+            metalView.delegate = context.coordinator
+            view.addSubview(metalView)
+            NSLayoutConstraint.activate([
+                metalView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                metalView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                metalView.topAnchor.constraint(equalTo: view.topAnchor),
+                metalView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            ])
+            context.coordinator.attach(device: metalDevice)
+        } else {
+            view.previewLayer.opacity = 1
+        }
+
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleTap(_:))
@@ -26,14 +162,91 @@ struct CameraPreview: UIViewRepresentable {
         if uiView.previewLayer.session !== session {
             uiView.previewLayer.session = session
         }
+        configurePreviewConnection(uiView.previewLayer.connection)
+        context.coordinator.processor = processor
         context.coordinator.onFocus = onFocus
+        if uiView.subviews.isEmpty {
+            uiView.previewLayer.opacity = 1
+        }
     }
 
-    final class Coordinator: NSObject {
-        var onFocus: (CGPoint) -> Void
+    private func configurePreviewConnection(_ connection: AVCaptureConnection?) {
+        guard let connection else { return }
+        if connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = isFrontCamera
+        }
+    }
 
-        init(onFocus: @escaping (CGPoint) -> Void) {
+    final class Coordinator: NSObject, MTKViewDelegate {
+        var processor: LivePreviewProcessor
+        var onFocus: (CGPoint) -> Void
+        private var ciContext: CIContext?
+        private var commandQueue: MTLCommandQueue?
+        private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+
+        init(processor: LivePreviewProcessor, onFocus: @escaping (CGPoint) -> Void) {
+            self.processor = processor
             self.onFocus = onFocus
+        }
+
+        func attach(device: MTLDevice) {
+            ciContext = CIContext(mtlDevice: device, options: [
+                .cacheIntermediates: false,
+                .workingColorSpace: colorSpace
+            ])
+            commandQueue = device.makeCommandQueue()
+        }
+
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+        func draw(in view: MTKView) {
+            guard let image = processor.currentImage(),
+                  let drawable = view.currentDrawable,
+                  let commandBuffer = commandQueue?.makeCommandBuffer(),
+                  let ciContext else { return }
+
+            let target = CGRect(
+                x: 0,
+                y: 0,
+                width: drawable.texture.width,
+                height: drawable.texture.height
+            )
+            guard let displayImage = aspectFill(image, into: target) else { return }
+            ciContext.render(
+                displayImage,
+                to: drawable.texture,
+                commandBuffer: commandBuffer,
+                bounds: target,
+                colorSpace: colorSpace
+            )
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
+        }
+
+        private func aspectFill(_ image: CIImage, into target: CGRect) -> CIImage? {
+            let extent = image.extent
+            guard extent.width > 0, extent.height > 0,
+                  target.width > 0, target.height > 0 else { return nil }
+
+            let normalized = image.transformed(by: CGAffineTransform(
+                translationX: -extent.minX,
+                y: -extent.minY
+            ))
+            let scale = max(target.width / extent.width, target.height / extent.height)
+            let scaled = normalized.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let crop = CGRect(
+                x: (scaled.extent.width - target.width) / 2,
+                y: (scaled.extent.height - target.height) / 2,
+                width: target.width,
+                height: target.height
+            )
+            return scaled
+                .cropped(to: crop)
+                .transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
         }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {

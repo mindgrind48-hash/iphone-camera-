@@ -9,6 +9,223 @@ import UIKit
 
 enum PhotoProcessor {
     private static let context = CIContext(options: [.useSoftwareRenderer: false])
+    private static let grainSource = CIFilter(name: "CIRandomGenerator")?.outputImage
+
+    /// Shared processing for the Metal viewfinder and full-resolution exports.
+    static func makeLivePreviewImage(
+        source: CIImage,
+        adjustments: PhotoAdjustments,
+        beauty: BeautySettings,
+        faceMask: CIImage?
+    ) -> CIImage {
+        var image = source
+        if let faceMask,
+           (beauty.skinSmoothing > 0.001 || beauty.blemishSoftening > 0.001) {
+            image = applySkinSmoothing(to: image, settings: beauty, mask: faceMask)
+        }
+        return applyColorAndStyle(to: image, adjustments: adjustments, skinMask: faceMask)
+    }
+
+    private static func detectFaceSkinMask(in image: CIImage) -> CIImage? {
+        let request = VNDetectFaceLandmarksRequest()
+        let handler = VNImageRequestHandler(ciImage: image, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return nil
+        }
+        guard let faces = request.results, !faces.isEmpty else { return nil }
+        return makeFaceSkinMask(faces: faces, extent: image.extent)
+    }
+
+    private static func applySkinSmoothing(
+        to image: CIImage,
+        settings: BeautySettings,
+        mask: CIImage
+    ) -> CIImage {
+        let extent = image.extent
+        let strength = max(0, min(1, settings.skinSmoothing))
+        let preservedTexture = max(0, min(1, settings.texturePreservation))
+        let effectiveStrength = strength * (1 - preservedTexture * 0.72)
+        guard effectiveStrength > 0.001 || settings.blemishSoftening > 0.001 else { return image }
+
+        let softened = image.applyingFilter("CIGaussianBlur", parameters: [
+            kCIInputRadiusKey: CGFloat(0.45 + effectiveStrength * 2.5)
+        ]).cropped(to: extent)
+
+        let detail = image.applyingFilter("CIUnsharpMask", parameters: [
+            kCIInputRadiusKey: 1.2,
+            kCIInputIntensityKey: 0.35 + preservedTexture * 0.55
+        ]).cropped(to: extent)
+
+        let softenedWithDetail = detail.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: softened,
+            kCIInputMaskImageKey: mask
+        ]).cropped(to: extent)
+
+        var result = softenedWithDetail.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: image,
+            kCIInputMaskImageKey: mask
+        ]).cropped(to: extent)
+
+        if settings.blemishSoftening > 0.001 {
+            let denoised = image.applyingFilter("CINoiseReduction", parameters: [
+                "inputNoiseLevel": max(0, min(1, settings.blemishSoftening)) * 0.04,
+                "inputSharpness": 0.72 + preservedTexture * 0.2
+            ]).cropped(to: extent)
+            result = denoised.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: result,
+                kCIInputMaskImageKey: mask
+            ]).cropped(to: extent)
+        }
+        return result
+    }
+
+    private static func applyColorAndStyle(
+        to source: CIImage,
+        adjustments: PhotoAdjustments,
+        skinMask: CIImage?
+    ) -> CIImage {
+        var image = source
+        let extent = source.extent
+
+        image = image.applyingFilter("CIExposureAdjust", parameters: [
+            kCIInputEVKey: max(-4, min(4, adjustments.exposure))
+        ])
+
+        if adjustments.highlights > 0.001 || adjustments.shadows > 0.001 {
+            image = image.applyingFilter("CIHighlightShadowAdjust", parameters: [
+                "inputHighlightAmount": 1.0 - max(0, min(1, adjustments.highlights)) * 0.78,
+                "inputShadowAmount": max(0, min(1, adjustments.shadows)) * 0.9
+            ]).cropped(to: extent)
+        }
+
+        image = image.applyingFilter("CIColorControls", parameters: [
+            kCIInputContrastKey: max(0.2, min(2.0, adjustments.contrast)),
+            kCIInputSaturationKey: max(0, min(2.0, adjustments.saturation)),
+            kCIInputBrightnessKey: 0.0
+        ])
+        image = image.applyingFilter("CIVibrance", parameters: [
+            "inputAmount": max(-1.0, min(1.0, adjustments.vibrance))
+        ])
+
+        if abs(adjustments.warmth) > 0.001 || abs(adjustments.tint) > 0.001 {
+            image = image.applyingFilter("CITemperatureAndTint", parameters: [
+                "inputNeutral": CIVector(x: 6500, y: 0),
+                "inputTargetNeutral": CIVector(
+                    x: 6500 - max(-1, min(1, adjustments.warmth)) * 1800,
+                    y: max(-1, min(1, adjustments.tint)) * 150
+                )
+            ]).cropped(to: extent)
+        }
+
+        if let skinMask, abs(adjustments.skinTone) > 0.001 {
+            let skinAdjusted = image.applyingFilter("CITemperatureAndTint", parameters: [
+                "inputNeutral": CIVector(x: 6500, y: 0),
+                "inputTargetNeutral": CIVector(
+                    x: 6500 - max(-1, min(1, adjustments.skinTone)) * 700,
+                    y: max(-1, min(1, adjustments.tint)) * 35
+                )
+            ]).cropped(to: extent)
+            image = skinAdjusted.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: image,
+                kCIInputMaskImageKey: skinMask
+            ]).cropped(to: extent)
+        }
+
+        if let skinMask, adjustments.skinRedness > 0.001 {
+            let amount = max(0, min(1, adjustments.skinRedness))
+            let reducedRed = image.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1.0 - amount * 0.10, y: amount * 0.025, z: 0, w: 0),
+                "inputGVector": CIVector(x: amount * 0.04, y: 1.0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 1, w: 0)
+            ]).cropped(to: extent)
+            image = reducedRed.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: image,
+                kCIInputMaskImageKey: skinMask
+            ]).cropped(to: extent)
+        }
+
+        let lookImage = apply(look: adjustments.look, to: image)
+        let lookAmount = max(0, min(1, adjustments.lookIntensity))
+        if lookAmount < 0.999 {
+            let mask = CIImage(color: CIColor(gray: lookAmount)).cropped(to: extent)
+            image = lookImage.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: image,
+                kCIInputMaskImageKey: mask
+            ]).cropped(to: extent)
+        } else {
+            image = lookImage.cropped(to: extent)
+        }
+
+        if let cubeData = adjustments.customLUTData,
+           let dimension = adjustments.customLUTDimension,
+           (2...64).contains(dimension),
+           adjustments.customLUTIntensity > 0.001 {
+            let transformed = image.applyingFilter("CIColorCube", parameters: [
+                "inputCubeDimension": dimension,
+                "inputCubeData": cubeData,
+                "inputColorSpace": CGColorSpaceCreateDeviceRGB()
+            ]).cropped(to: extent)
+            let amount = max(0, min(1, adjustments.customLUTIntensity))
+            let mask = CIImage(color: CIColor(gray: amount)).cropped(to: extent)
+            image = transformed.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: image,
+                kCIInputMaskImageKey: mask
+            ]).cropped(to: extent)
+        }
+
+        if adjustments.texture > 0.001 {
+            image = image.applyingFilter("CIUnsharpMask", parameters: [
+                kCIInputRadiusKey: 1.15,
+                kCIInputIntensityKey: max(0, min(1, adjustments.texture)) * 1.35
+            ]).cropped(to: extent)
+        }
+
+        if adjustments.sharpness > 0.001 {
+            image = image.applyingFilter("CISharpenLuminance", parameters: [
+                kCIInputSharpnessKey: max(0, min(1, adjustments.sharpness))
+            ]).cropped(to: extent)
+        }
+
+        if adjustments.glow > 0.001 {
+            let bloom = image.applyingFilter("CIBloom", parameters: [
+                kCIInputRadiusKey: max(2, min(40, extent.width * 0.012)),
+                kCIInputIntensityKey: max(0, min(1, adjustments.glow)) * 0.65
+            ]).cropped(to: extent)
+            let mask = CIImage(color: CIColor(gray: max(0, min(1, adjustments.glow)))).cropped(to: extent)
+            image = bloom.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: image,
+                kCIInputMaskImageKey: mask
+            ]).cropped(to: extent)
+        }
+
+        if adjustments.grainAmount > 0.001, let grainSource {
+            let opacity = max(0, min(1, adjustments.grainAmount)) * 0.18
+            let grain = grainSource
+                .cropped(to: extent)
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 0,
+                    kCIInputContrastKey: 0.45
+                ])
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                    "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: opacity)
+                ])
+                .cropped(to: extent)
+            image = grain.applyingFilter("CISoftLightBlendMode", parameters: [
+                kCIInputBackgroundImageKey: image
+            ]).cropped(to: extent)
+        }
+
+        if adjustments.vignette > 0.001 {
+            image = image.applyingFilter("CIVignette", parameters: [
+                kCIInputIntensityKey: max(0, min(1.5, adjustments.vignette)),
+                kCIInputRadiusKey: extent.width * 0.75
+            ]).cropped(to: extent)
+        }
+        return image
+    }
 
     static func render(
         data: Data,
@@ -39,75 +256,19 @@ enum PhotoProcessor {
             image = image.cropped(to: extent)
         }
 
-        if beauty.skinSmoothing > 0.001 || beauty.blemishSoftening > 0.001 {
-            image = smoothDetectedFaces(in: image, settings: beauty)
+        let faceMask = (beauty.skinSmoothing > 0.001 ||
+                        beauty.blemishSoftening > 0.001 ||
+                        abs(adjustments.skinTone) > 0.001 ||
+                        adjustments.skinRedness > 0.001)
+            ? detectFaceSkinMask(in: image) : nil
+        if let faceMask,
+           (beauty.skinSmoothing > 0.001 || beauty.blemishSoftening > 0.001) {
+            image = applySkinSmoothing(to: image, settings: beauty, mask: faceMask)
         }
         if beauty.backgroundBlur > 0.001 {
             image = applyPersonBackgroundBlur(in: image, strength: beauty.backgroundBlur)
         }
-
-        image = image.applyingFilter("CIExposureAdjust", parameters: [
-            kCIInputEVKey: adjustments.exposure
-        ])
-        image = image.applyingFilter("CIColorControls", parameters: [
-            kCIInputContrastKey: max(0.2, min(2.0, adjustments.contrast)),
-            kCIInputSaturationKey: max(0, min(2.0, adjustments.saturation)),
-            kCIInputBrightnessKey: 0.0
-        ])
-        image = image.applyingFilter("CIVibrance", parameters: [
-            "inputAmount": max(-1.0, min(1.0, adjustments.vibrance))
-        ])
-
-        if abs(adjustments.warmth) > 0.001 {
-            let warmth = adjustments.warmth
-            image = image.applyingFilter("CITemperatureAndTint", parameters: [
-                "inputNeutral": CIVector(x: 6500, y: 0),
-                "inputTargetNeutral": CIVector(x: 6500 + warmth * 1800, y: warmth * 160)
-            ])
-        }
-
-        image = apply(look: adjustments.look, to: image)
-
-        if let cubeData = adjustments.customLUTData,
-           let dimension = adjustments.customLUTDimension,
-           (2...64).contains(dimension) {
-            image = image.applyingFilter("CIColorCube", parameters: [
-                "inputCubeDimension": dimension,
-                "inputCubeData": cubeData,
-                "inputColorSpace": CGColorSpaceCreateDeviceRGB()
-            ]).cropped(to: extent)
-        }
-
-        if adjustments.sharpness > 0.001 {
-            image = image.applyingFilter("CISharpenLuminance", parameters: [
-                kCIInputSharpnessKey: max(0, min(1, adjustments.sharpness))
-            ])
-        }
-        if adjustments.grainAmount > 0.001,
-           let randomImage = CIFilter(name: "CIRandomGenerator")?.outputImage {
-            let opacity = max(0, min(1, adjustments.grainAmount)) * 0.22
-            let grain = randomImage
-                .cropped(to: extent)
-                .applyingFilter("CIColorControls", parameters: [
-                    kCIInputSaturationKey: 0,
-                    kCIInputContrastKey: 0.45
-                ])
-                .applyingFilter("CIColorMatrix", parameters: [
-                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-                    "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: opacity)
-                ])
-                .cropped(to: extent)
-            image = grain.applyingFilter("CISoftLightBlendMode", parameters: [
-                kCIInputBackgroundImageKey: image
-            ]).cropped(to: extent)
-        }
-
-        if adjustments.vignette > 0.001 {
-            image = image.applyingFilter("CIVignette", parameters: [
-                kCIInputIntensityKey: max(0, min(1.5, adjustments.vignette)),
-                kCIInputRadiusKey: extent.width * 0.75
-            ])
-        }
+        image = applyColorAndStyle(to: image, adjustments: adjustments, skinMask: faceMask)
 
         if let outputMegapixels, outputMegapixels > 0 {
             let sourcePixels = extent.width * extent.height
@@ -220,8 +381,35 @@ enum PhotoProcessor {
 
     private static func apply(look: PhotoLook, to image: CIImage) -> CIImage {
         switch look {
-        case .natural:
+        case .natural, .appleNatural:
             return image
+        case .softPortrait:
+            return image
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputContrastKey: 0.97,
+                    kCIInputSaturationKey: 0.96
+                ])
+                .applyingFilter("CITemperatureAndTint", parameters: [
+                    "inputNeutral": CIVector(x: 6500, y: 0),
+                    "inputTargetNeutral": CIVector(x: 6350, y: 8)
+                ])
+        case .goldenGlow:
+            return image
+                .applyingFilter("CITemperatureAndTint", parameters: [
+                    "inputNeutral": CIVector(x: 6500, y: 0),
+                    "inputTargetNeutral": CIVector(x: 5750, y: 12)
+                ])
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 1.06,
+                    kCIInputContrastKey: 1.04
+                ])
+        case .film:
+            return image
+                .applyingFilter("CIPhotoEffectProcess")
+                .applyingFilter("CIColorControls", parameters: [
+                    kCIInputContrastKey: 1.04,
+                    kCIInputSaturationKey: 0.94
+                ])
         case .vivid:
             return image.applyingFilter("CIColorControls", parameters: [
                 kCIInputSaturationKey: 1.18, kCIInputContrastKey: 1.06
@@ -336,7 +524,7 @@ enum PhotoProcessor {
         return result
     }
 
-    private static func makeFaceSkinMask(
+    static func makeFaceSkinMask(
         faces: [VNFaceObservation],
         extent: CGRect
     ) -> CIImage? {
