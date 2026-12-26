@@ -1195,7 +1195,9 @@ final class CameraManager: NSObject, ObservableObject {
                 }
                 self.photoDelegate = nil
                 let shouldContinueBurst = self.burstCaptureActive && self.burstShotsRemaining > 0
-                self.showEditor = !shouldContinueBurst && (processed != nil || bundle.rawData != nil)
+                // Keep the live camera viewfinder visible after every capture.
+                // The latest-photo thumbnail opens the editor only when requested.
+                self.showEditor = false
                 if shouldContinueBurst {
                     self.burstShotsRemaining -= 1
                     self.statusMessage = "Burst capture — \(self.burstShotsRemaining) frame(s) remaining"

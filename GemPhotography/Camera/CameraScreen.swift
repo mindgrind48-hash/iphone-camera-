@@ -250,7 +250,13 @@ struct CameraScreen: View {
 
     private var captureBar: some View {
         HStack(alignment: .center) {
-            Button { showPhotoLibrary = true } label: {
+            Button {
+                if camera.latestPhoto != nil {
+                    camera.showEditor = true
+                } else {
+                    showPhotoLibrary = true
+                }
+            } label: {
                 Group {
                     if let latestPhoto = camera.latestPhoto {
                         Image(uiImage: latestPhoto).resizable().scaledToFill()
@@ -265,6 +271,7 @@ struct CameraScreen: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.62), lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(camera.latestPhoto == nil ? "Open photo library" : "Edit latest photo")
             .frame(maxWidth: .infinity)
 
             Button { camera.capturePhoto() } label: {
