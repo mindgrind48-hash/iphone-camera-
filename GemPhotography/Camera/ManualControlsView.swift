@@ -33,6 +33,64 @@ struct ManualControlsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Camera controls") {
+                    Picker("Flash", selection: Binding(
+                        get: { camera.flashMode },
+                        set: { camera.setFlashMode($0) }
+                    )) {
+                        ForEach(PhotoFlashMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .disabled(!camera.isFlashAvailable)
+
+                    Toggle("Live Photo", isOn: Binding(
+                        get: { camera.livePhotoEnabled },
+                        set: { camera.setLivePhotoEnabled($0) }
+                    ))
+                    .disabled(!camera.isLivePhotoAvailable || camera.captureMode.requiresRAW)
+
+                    Picker("Capture priority", selection: Binding(
+                        get: { camera.capturePriority },
+                        set: { camera.setCapturePriority($0) }
+                    )) {
+                        ForEach(CaptureQualityPriority.allCases) { priority in
+                            Text(priority.rawValue).tag(priority)
+                        }
+                    }
+
+                    Picker("Multi-camera fusion", selection: Binding(
+                        get: { camera.fusionMode },
+                        set: { camera.setFusionMode($0) }
+                    )) {
+                        ForEach(VirtualFusionMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .disabled(!camera.supportsVirtualFusion)
+
+                    Toggle("Viewfinder composition grid", isOn: Binding(
+                        get: { camera.gridEnabled },
+                        set: { camera.gridEnabled = $0; camera.persistCameraSettings() }
+                    ))
+
+                    HStack {
+                        Button {
+                            camera.saveCameraSettings()
+                        } label: {
+                            Label("Save camera setup", systemImage: "bookmark")
+                        }
+                        Spacer()
+                        Button("Reset camera", role: .destructive) {
+                            camera.resetCameraSettings()
+                        }
+                    }
+
+                    Text("Capture settings are restored when the app opens. Maximum detail asks AVFoundation for its highest supported photo-quality processing. Reduced fusion only changes multi-camera fusion when the active virtual camera supports it; it does not switch off all Apple ISP or Smart HDR processing.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Exposure") {
                     valueSlider("Exposure compensation", value: Binding(
                         get: { camera.exposureBias },

@@ -20,6 +20,57 @@ enum CaptureMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum PhotoFlashMode: String, CaseIterable, Identifiable, Codable {
+    case off = "Off"
+    case auto = "Auto"
+    case on = "On"
+    var id: String { rawValue }
+}
+
+enum CaptureQualityPriority: String, CaseIterable, Identifiable, Codable {
+    case balanced = "Balanced"
+    case maximum = "Maximum detail"
+    var id: String { rawValue }
+}
+
+enum VirtualFusionMode: String, CaseIterable, Identifiable, Codable {
+    case automatic = "Automatic fusion"
+    case reduced = "Reduced fusion"
+    var id: String { rawValue }
+}
+
+struct CameraPreferences: Codable {
+    var captureMode: String = CaptureMode.heif.rawValue
+    var flashMode: String = PhotoFlashMode.off.rawValue
+    var resolutionMegapixels: Int = 0
+    var livePhotoEnabled: Bool = false
+    var histogramEnabled: Bool = true
+    var gridEnabled: Bool = false
+    var qualityPriority: String = CaptureQualityPriority.maximum.rawValue
+    var fusionMode: String = VirtualFusionMode.automatic.rawValue
+}
+
+enum CameraPreferencesStorage {
+    private static let key = "com.mindgrind48hash.gemphotography.cameraPreferences"
+
+    static func load() -> CameraPreferences {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let preferences = try? JSONDecoder().decode(CameraPreferences.self, from: data) else {
+            return CameraPreferences()
+        }
+        return preferences
+    }
+
+    static func save(_ preferences: CameraPreferences) {
+        guard let data = try? JSONEncoder().encode(preferences) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
+    static func reset() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+}
+
 enum PhotoLook: String, CaseIterable, Identifiable, Codable {
     case natural = "Natural"
     case vivid = "Vivid"
@@ -85,6 +136,7 @@ struct BeautySettings: Codable {
 struct CapturedPhotoBundle {
     var processedData: Data?
     var rawData: Data?
+    var livePhotoMovieURL: URL?
     var error: Error?
 }
 
@@ -93,7 +145,7 @@ struct PhotoResolution: Identifiable, Hashable {
     let height: Int32
 
     var id: String { "\(width)x\(height)" }
-    var megapixels: Int { Int(Double(width) * Double(height) / 1_000_000) }
+    var megapixels: Int { Int((Double(width) * Double(height) / 1_000_000).rounded()) }
     var title: String { "\(megapixels) MP" }
 
     var dimensions: CMVideoDimensions {
