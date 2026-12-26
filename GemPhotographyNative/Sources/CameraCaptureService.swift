@@ -59,6 +59,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
     @Published var apertureLabel = "ƒ/1.78"
     @Published var videoFrameRate = 30
     @Published var videoResolution: NativeVideoResolution = .fourK
+    @Published var photoEffects = NativePhotoEffects()
 
     var previewAspectRatio: CGFloat {
         if captureMode == .video {
@@ -1040,8 +1041,25 @@ final class CameraCaptureService: NSObject, ObservableObject {
         } else {
             outputData = primaryData
         }
+        var editedOutputData = outputData
+        var preservedOriginalData: Data?
+        let canApplyStillEffects = captureMode == .photo &&
+            result.livePhotoMovieURL == nil &&
+            result.processedData != nil &&
+            !photoFormat.rawOnly
+        if canApplyStillEffects, photoEffects.isActive,
+           let edited = NativePhotoProcessor.applyingEffects(
+                data: outputData,
+                effects: photoEffects,
+                preferHEIF: photoFormat != .jpeg
+           ) {
+            preservedOriginalData = outputData
+            editedOutputData = edited
+        }
+
         saveCapture(
-            processedData: result.processedData == nil ? nil : outputData,
+            processedData: result.processedData == nil ? nil : editedOutputData,
+            originalProcessedData: preservedOriginalData,
             rawData: result.rawData,
             livePhotoMovieURL: result.livePhotoMovieURL
         )
@@ -1049,6 +1067,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
 
     private func saveCapture(
         processedData: Data?,
+        originalProcessedData: Data?,
         rawData: Data?,
         livePhotoMovieURL: URL?
     ) {
@@ -1065,10 +1084,19 @@ final class CameraCaptureService: NSObject, ObservableObject {
             }
 
             PHPhotoLibrary.shared().performChanges {
+                let fileExtension = self.photoFormat == .jpeg ? "jpg" : "heic"
+
+                if let originalProcessedData {
+                    let originalRequest = PHAssetCreationRequest.forAsset()
+                    let originalOptions = PHAssetResourceCreationOptions()
+                    originalOptions.originalFilename = "GemPhotography-Original-\(UUID().uuidString).\(fileExtension)"
+                    originalRequest.addResource(with: .photo, data: originalProcessedData, options: originalOptions)
+                }
+
                 if let processedData {
                     let request = PHAssetCreationRequest.forAsset()
                     let options = PHAssetResourceCreationOptions()
-                    options.originalFilename = "GemPhotography-\(UUID().uuidString).\(self.photoFormat == .jpeg ? "jpg" : "heic")"
+                    options.originalFilename = "GemPhotography-\(UUID().uuidString).\(fileExtension)"
                     request.addResource(with: .photo, data: processedData, options: options)
                     if let livePhotoMovieURL,
                        FileManager.default.fileExists(atPath: livePhotoMovieURL.path) {
@@ -1104,7 +1132,9 @@ final class CameraCaptureService: NSObject, ObservableObject {
                     } else {
                         self.finishBurstSequence()
                         self.statusMessage = error?.localizedDescription ??
-                            (success ? "Saved to Photos" : "Capture could not be saved")
+                            (success
+                                ? (originalProcessedData == nil ? "Saved to Photos" : "Original and processed copy saved")
+                                : "Capture could not be saved")
                     }
                 }
             }
@@ -1209,6 +1239,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         videoFrameRate = saved.videoFrameRate ?? 30
         videoResolution = NativeVideoResolution(rawValue: saved.videoResolution ?? "") ?? .fourK
         burstMode = NativeBurstMode(rawValue: saved.burstCount ?? 1) ?? .off
+        photoEffects = saved.photoEffects ?? NativePhotoEffects()
     }
 
     func persistPreferences() {
@@ -1226,6 +1257,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         preferences.videoFrameRate = videoFrameRate
         preferences.videoResolution = videoResolution.rawValue
         preferences.burstCount = burstMode.rawValue
+        preferences.photoEffects = photoEffects
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         UserDefaults.standard.set(data, forKey: "GemPhotographyNative.preferences")
     }
@@ -1245,6 +1277,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         videoFrameRate = 30
         videoResolution = .fourK
         burstMode = .off
+        photoEffects = NativePhotoEffects()
         persistPreferences()
         setCaptureMode(.photo)
         if let maximum = availableMegapixels.last {
