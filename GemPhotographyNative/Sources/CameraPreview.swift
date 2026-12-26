@@ -51,6 +51,7 @@ struct NativeCameraPreview: UIViewRepresentable {
         private var previewAngleObservation: NSKeyValueObservation?
         private var captureAngleObservation: NSKeyValueObservation?
         private var observedDeviceID: String?
+        private var lastMirroringState: (isFront: Bool, mirrorPhoto: Bool)?
 
         init(camera: CameraCaptureService) {
             self.camera = camera
@@ -95,10 +96,17 @@ struct NativeCameraPreview: UIViewRepresentable {
             mirrorFrontPhotos: Bool,
             previewLayer: AVCaptureVideoPreviewLayer
         ) {
-            guard let connection = previewLayer.connection,
-                  connection.isVideoMirroringSupported else { return }
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = isFrontCamera
+            let changed = lastMirroringState.map {
+                $0.isFront != isFrontCamera || $0.mirrorPhoto != mirrorFrontPhotos
+            } ?? true
+            guard changed else { return }
+            lastMirroringState = (isFrontCamera, mirrorFrontPhotos)
+
+            if let connection = previewLayer.connection,
+               connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = isFrontCamera
+            }
             camera?.setMirrorFrontPhotos(mirrorFrontPhotos)
         }
 
