@@ -1,0 +1,64 @@
+import Foundation
+
+private var passed = 0
+private var failed = 0
+
+private func check(_ name: String, _ condition: @autoclosure () -> Bool) {
+    if condition() {
+        passed += 1
+        print("PASS: \(name)")
+    } else {
+        failed += 1
+        fputs("FAIL: \(name)\n", stderr)
+    }
+}
+
+@main
+struct CapturePolicySmokeTests {
+    static func main() {
+        let jpegOnly = CapturePolicy.availableModeNames(
+            supportsHEIF: false, supportsJPEG: true,
+            supportsBayerRAW: false, supportsProRAW: false
+        )
+        check("JPEG-only capability exposes JPEG", jpegOnly == ["JPEG"])
+
+        let noHEIFBracket = CapturePolicy.availableModeNames(
+            supportsHEIF: false, supportsJPEG: true,
+            supportsBayerRAW: true, supportsProRAW: false
+        )
+        check("RAW+HEIF hidden without HEIF support", !noHEIFBracket.contains("RAW + HEIF"))
+
+        let bayerOnly = CapturePolicy.availableModeNames(
+            supportsHEIF: true, supportsJPEG: true,
+            supportsBayerRAW: true, supportsProRAW: false
+        )
+        check("Bayer RAW reported when available", bayerOnly.contains("Bayer RAW"))
+        check("ProRAW not invented from Bayer RAW", !bayerOnly.contains("Apple ProRAW"))
+        check("RAW+HEIF available when both are supported", bayerOnly.contains("RAW + HEIF"))
+
+        let proRAWOnly = CapturePolicy.availableModeNames(
+            supportsHEIF: true, supportsJPEG: true,
+            supportsBayerRAW: false, supportsProRAW: true
+        )
+        check("ProRAW reported independently", proRAWOnly.contains("Apple ProRAW"))
+        check("Bayer RAW not invented from ProRAW", !proRAWOnly.contains("Bayer RAW"))
+
+        check("Lower clamp works", CapturePolicy.clamp(-5, lower: 0, upper: 1) == 0)
+        check("Upper clamp works", CapturePolicy.clamp(5, lower: 0, upper: 1) == 1)
+        check("Non-finite values are made safe", CapturePolicy.clamp(.infinity, lower: 0, upper: 1) == 0)
+
+        let sizes = CapturePolicy.sortedResolutions([
+            PhotoSizeOption(width: 4032, height: 3024),
+            PhotoSizeOption(width: 1920, height: 1080),
+            PhotoSizeOption(width: 4032, height: 3024),
+            PhotoSizeOption(width: 8064, height: 6048)
+        ])
+        check("Resolution choices are deduplicated", sizes.count == 3)
+        check("Resolution choices are sorted from low to high", sizes.first?.megapixels == 2 && sizes.last?.megapixels == 48)
+
+        print("Gem Photography capture policy tests: \(passed) passed, \(failed) failed")
+        if failed > 0 {
+            fatalError("Capture policy tests failed")
+        }
+    }
+}
