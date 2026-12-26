@@ -113,3 +113,86 @@ jobs:
           name: GemPhotography-unsigned-ipa
           path: GemPhotography-unsigned.ipa
           if-no-files-found: error
+
+      - name: Export full repository source, TXT and SHA-256 manifest
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import subprocess
+          import zipfile
+
+          names = [
+              item.decode("utf-8")
+              for item in subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+              if item
+          ]
+          archive = pathlib.Path("GemPhotography-source.zip")
+          text_export = pathlib.Path("GemPhotography-source.txt")
+          records = []
+
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as output:
+              for name in names:
+                  path = pathlib.Path(name)
+                  if not path.is_file():
+                      continue
+                  data = path.read_bytes()
+                  output.writestr(name, data)
+                  records.append({
+                      "path": name,
+                      "size_bytes": len(data),
+                      "sha256": hashlib.sha256(data).hexdigest()
+                  })
+
+          with text_export.open("w", encoding="utf-8", newline="\n") as output:
+              output.write("GEM PHOTOGRAPHY — COMPLETE TEXT SOURCE EXPORT\n")
+              output.write("Generated from the exact commit built by GitHub Actions.\n")
+              output.write("All tracked files are included in the ZIP; binary files are listed in the manifest but not expanded as text.\n\n")
+              for record in records:
+                  path = pathlib.Path(record["path"])
+                  data = path.read_bytes()
+                  try:
+                      content = data.decode("utf-8")
+                  except UnicodeDecodeError:
+                      continue
+                  output.write("=" * 88 + "\n")
+                  output.write("FILE: " + record["path"] + "\n")
+                  output.write("SIZE: " + str(record["size_bytes"]) + " bytes\n")
+                  output.write("SHA256: " + record["sha256"] + "\n")
+                  output.write("=" * 88 + "\n")
+                  output.write(content)
+                  if not content.endswith("\n"):
+                      output.write("\n")
+                  output.write("\n")
+
+          manifest = pathlib.Path("GemPhotography-MANIFEST.json")
+          manifest.write_text(json.dumps({
+              "repository": "mindgrind48-hash/iphone-camera-",
+              "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "files": records
+          }, indent=2) + "\n", encoding="utf-8")
+
+          export_files = [archive, text_export, manifest]
+          sums = [
+              hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name
+              for path in export_files
+          ]
+          pathlib.Path("GemPhotography-SHA256SUMS.txt").write_text(
+              "\n".join(sums) + "\n", encoding="utf-8"
+          )
+          print("\n".join(sums))
+          print("Manifest files:", len(records))
+          PY
+
+      - name: Upload full source and text export
+        uses: actions/upload-artifact@v7
+        with:
+          name: GemPhotography-complete-source
+          path: |
+            GemPhotography-source.zip
+            GemPhotography-source.txt
+            GemPhotography-MANIFEST.json
+            GemPhotography-SHA256SUMS.txt
+          if-no-files-found: error
