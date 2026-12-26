@@ -68,6 +68,20 @@ final class LivePreviewProcessor {
         let input = CIImage(cvPixelBuffer: pixelBuffer)
         guard !input.extent.isEmpty else { return }
 
+        // Cap the preview before allocating a face mask. This avoids constructing
+        // a temporary full-resolution grayscale surface for a viewfinder image.
+        let previewScale = CapturePolicy.previewScale(
+            width: Double(input.extent.width),
+            height: Double(input.extent.height),
+            maxDimension: 1920
+        )
+        let previewImage = previewScale < 1
+            ? input.transformed(by: CGAffineTransform(
+                scaleX: CGFloat(previewScale),
+                y: CGFloat(previewScale)
+            ))
+            : input
+
         lock.lock()
         frameCount += 1
         let currentAdjustments = adjustments
@@ -87,12 +101,18 @@ final class LivePreviewProcessor {
         )
 
         if wantsFaceMask && shouldRefreshMask {
-            // Vision needs facial geometry, not a full-resolution photo. Detect on a
-            // reduced copy while constructing the resulting mask in original-frame
-            // coordinates, preserving alignment when the viewfinder is downsampled.
-            let analysisScale = min(1, 960 / max(input.extent.width, input.extent.height))
+            // Run Vision on a 960px-max copy, then create its mask directly at the
+            // 1920px-max preview extent so mask and preview already have matching size.
+            let analysisScale = CapturePolicy.previewScale(
+                width: Double(input.extent.width),
+                height: Double(input.extent.height),
+                maxDimension: 960
+            )
             let analysisImage = analysisScale < 1
-                ? input.transformed(by: CGAffineTransform(scaleX: analysisScale, y: analysisScale))
+                ? input.transformed(by: CGAffineTransform(
+                    scaleX: CGFloat(analysisScale),
+                    y: CGFloat(analysisScale)
+                ))
                 : input
             let analysisCGImage = analysisContext.createCGImage(analysisImage, from: analysisImage.extent)
             let request = VNDetectFaceLandmarksRequest()
@@ -104,7 +124,7 @@ final class LivePreviewProcessor {
                 if let faces = request.results, !faces.isEmpty {
                     refreshedMask = PhotoProcessor.makeFaceSkinMask(
                         faces: faces,
-                        extent: input.extent
+                        extent: previewImage.extent
                     )
                 } else {
                     refreshedMask = nil
@@ -129,24 +149,12 @@ final class LivePreviewProcessor {
             lock.unlock()
         }
 
-        // Keep viewfinder processing bounded; the original camera frame stays untouched.
-        let longest = max(input.extent.width, input.extent.height)
-        let scale = longest > 1920 ? 1920 / longest : 1
-        let previewImage = scale < 1
-            ? input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            : input
-        let scaledMask: CIImage?
-        if let faceMask, scale < 1 {
-            scaledMask = faceMask.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        } else {
-            scaledMask = faceMask
-        }
-
+        // The original camera frame remains untouched for capture and saving.
         let processed = PhotoProcessor.makeLivePreviewImage(
             source: previewImage,
             adjustments: currentAdjustments,
             beauty: currentBeauty,
-            faceMask: scaledMask
+            faceMask: faceMask
         )
         lock.lock()
         latestImage = processed

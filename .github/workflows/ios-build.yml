@@ -146,6 +146,20 @@ jobs:
                       "sha256": hashlib.sha256(data).hexdigest()
                   })
 
+          # Re-open the ZIP and verify every packed path against the manifest before upload.
+          with zipfile.ZipFile(archive, "r") as check_archive:
+              archived_names = set(check_archive.namelist())
+              expected_names = {record["path"] for record in records}
+              if archived_names != expected_names:
+                  raise SystemExit("Source ZIP file list does not match its manifest")
+              for record in records:
+                  packed = check_archive.read(record["path"])
+                  if len(packed) != record["size_bytes"]:
+                      raise SystemExit("Source ZIP size mismatch: " + record["path"])
+                  if hashlib.sha256(packed).hexdigest() != record["sha256"]:
+                      raise SystemExit("Source ZIP SHA-256 mismatch: " + record["path"])
+          print("Verified", len(records), "tracked source files against the manifest")
+
           with text_export.open("w", encoding="utf-8", newline="\n") as output:
               output.write("GEM PHOTOGRAPHY — COMPLETE TEXT SOURCE EXPORT\n")
               output.write("Generated from the exact commit built by GitHub Actions.\n")

@@ -18,7 +18,8 @@ let package = Package(
         .testTarget(
             name: "GemPhotographyCoreTests",
             dependencies: ["GemPhotographyCore"],
-            path: "Tests/GemPhotographyCoreTests"
+            path: "Tests/GemPhotographyCoreTests",
+            exclude: ["README.md"]
         )
     ]
 )

@@ -4,24 +4,21 @@
 **Platform:** Native iOS / Swift / SwiftUI / AVFoundation  
 **Scope:** Still photography only. No video capture or editing.
 
-Gem Photography is a native iPhone photography app combining manual capture, capability-gated RAW workflows, post-capture portrait retouching, film looks, custom LUTs and a Photos-library browser.
+Gem Photography is a native iPhone photography app combining manual capture, capability-gated RAW workflows, live and post-capture colour/skin processing, film looks, custom 3D LUTs and a Photos-library browser.
 
 ## Latest verified build
 
-- **GitHub Actions:** [Run #51960554081 — successful](https://github.com/mindgrind48-hash/iphone-camera-/actions/runs/51960554081)
-- **Commit:** `a3a59a61db2535023af867a60605c6e4077f224d`
+- **GitHub Actions:** [Run #69 — successful](https://github.com/mindgrind48-hash/iphone-camera-/actions/runs/51966162853)
+- **Commit:** `67afca9ac1eb062f19b1638f8543a7183477ced9`
 - **Runner:** `macos-26-intel` (Intel x86_64)
-- **Xcode:** 26.6
+- **Xcode:** 26.6 / iOS 26.5 SDK
 - **Build target:** Generic physical iPhone / `iphoneos` (arm64)
-- **CI tests:** Capture-policy smoke tests passed
-- **Bundle validation:** Bundle ID, executable and `APPL` package type verified
-- **IPA validation:** Metadata read back from the packaged IPA and verified
-- **Artifact:** `GemPhotography-unsigned-ipa`
-- **Artifact ID:** `17916697716`
-- **Artifact size:** 402,431 bytes
-- **Artifact expiry:** 26 March 2027
+- **CI tests:** Swift Package unit tests and capture-policy smoke tests passed
+- **Device build:** Release compile passed; app bundle and IPA metadata validated
+- **Artifacts:** `GemPhotography-unsigned-ipa` and `GemPhotography-complete-source`
+- **Source integrity:** all 18 tracked files were checked against the ZIP manifest and SHA-256 values
 
-This is an **unsigned** IPA. Sideload it using a tool such as Sideloadly and sign it with your own Apple ID/certificate. CI proves compilation, packaging and bundle metadata—not real-camera behavior or image quality on an iPhone.
+The IPA is **unsigned**. It must be signed using Sideloadly or another signing workflow before it can be installed on an iPhone. CI proves compilation, packaging and bundle metadata—not live camera operation, sustained frame rate, thermal behaviour or final image quality on an iPhone.
 
 ## iPhone 18 Pro Max still-photo reference checklist
 
@@ -72,17 +69,17 @@ This list is the **reference-device inventory**, not a claim that all these feat
 - Three-frame auto-exposure bracketing at approximately -2 / 0 / +2 EV when the output and exposure mode support it. The three originals are saved separately; this is not an HDR merge.
 - Camera-input changes stop/restart the session and re-check Live Photo and ProRAW pipeline support before restarting.
 
-### Post-capture editing
+### Live and post-capture processing
 - Non-destructive workflow: original capture is preserved and edited copies are saved separately.
 - Face-landmark-guided skin mask using Vision face contour landmarks.
 - Skin smoothing and texture-preservation strength.
 - Blemish softening.
 - Vision person-segmentation background blur (software portrait effect).
-- Built-in looks: Natural, Vivid, Warm, Cool, Rich Contrast, Cinematic, Chrome, Faded, Mono and Noir.
+- Built-in looks: Natural, Natural Reference, Soft Portrait, Vivid, Warm, Cool, Rich Contrast, Cinematic, Chrome, Faded, Film, Golden Glow, Mono and Noir; look intensity is adjustable in the live preview.
 - Exposure, contrast, saturation, warmth, vibrance, sharpness and vignette controls.
 - Adjustable monochrome film grain.
 - Non-destructive crop ratios: Original, 1:1, 4:3, 3:2, 16:9, 4:5 and 9:16.
-- Import standard 3D `.cube` LUTs (2–64 cube size, default 0–1 domain) and apply them to edited exports.
+- Import standard 3D `.cube` LUTs (2–64 cube size, default 0–1 domain); LUT intensity updates the live preview and is applied to saved edits.
 - Save, apply and delete named photo recipes locally. Presets include look, colour, beauty, crop and custom LUT data.
 
 ### Photo library
@@ -93,21 +90,21 @@ This list is the **reference-device inventory**, not a claim that all these feat
 
 ## Not implemented yet / still requiring substantial work
 
-The current app is a feature-rich **development build**, not the final completion of every feature researched. These items remain roadmap work:
+The current app is a feature-rich **development build**, not completion of every feature researched. The following items remain roadmap work:
 
-- Live viewfinder beauty, live film looks and real-time LUT/Metal preview. The film-look and beauty sections are explicitly labelled post-capture; actual exposure, focus, white balance and flash settings affect capture.
-- Front-camera display/Retina-style flash; current flash control is for supported rear LED flash.
-- Production-grade semantic skin segmentation that reliably excludes all hair, eyes, brows, lips, facial hair and clothing across lighting/skin tones.
-- RGB histogram, zebra stripes, focus peaking and focus loupe; current live histogram is luminance-only.
-- Automatic HDR merge/fusion from bracket frames; the current bracket saves separate frames.
-- A true HDR/SDR capture switch. Public AVFoundation controls used here do not offer a switch that globally disables Apple's stock-camera Photonic Engine / Deep Fusion / Smart HDR pipeline. Bayer RAW is the least-processed capture path available when the active camera exposes it; ProRAW remains partly processed; HEIF/JPEG use the system photo pipeline.
-- Focus bracketing and focus stacking.
-- True depth-map-based portrait blur, portrait relighting and refined edge-aware hair treatment. Current background blur uses Vision person segmentation and is an approximation.
-- More advanced HSL/curves, split-toning, grain models and custom film-profile editor.
-- 1D LUTs, non-default LUT domains and live LUT preview.
-- Panorama stitching, computational long exposure, light trails and crowd removal.
-- Albums, search, full RAW metadata browser/editor, rating/flagging and full edit history.
-- Extensive physical-device validation for every camera, lens, RAW/ProRAW format, depth path, thermal condition and image-quality case.
+- **Production-grade semantic skin segmentation.** Current live masking uses Vision face landmarks, a face-contour polygon and protected eye/brow/lip regions. It is an approximation, not semantic skin recognition; hair, facial hair and skin/background edges can still be included or missed.
+- **Front-camera display/Retina-style flash.** The flash picker controls the rear LED only.
+- **RGB histograms, zebra exposure stripes, focus peaking and focus loupe.** Current live metering is luminance-only with a highlight-clipping estimate.
+- **Automatic HDR merge/fusion from bracket frames.** The current three-shot bracket saves separate originals; it does not merge them into an HDR image.
+- **A true HDR/SDR capture switch.** Public AVFoundation controls used here do not offer a switch that globally disables Apple's stock-camera Photonic Engine / Deep Fusion / Smart HDR pipeline. Bayer RAW is the least-processed capture path available when exposed; ProRAW remains partly processed; HEIF/JPEG use the system photo pipeline.
+- **Focus bracketing and focus stacking.**
+- **True depth-map-based portrait blur, portrait relighting and refined edge-aware hair treatment.** Current background blur uses Vision person segmentation after capture and is an approximation.
+- **More advanced HSL/curves, split-toning, grain models and a custom film-profile editor.**
+- **1D LUTs and non-default LUT domains.** Current 3D `.cube` import supports cube sizes 2–64 and the default 0–1 domain; those LUTs can be previewed live and applied to saved edits.
+- **Panorama stitching, computational long exposure, light trails and crowd removal.**
+- **Albums, search, full RAW metadata browser/editor, rating/flagging and full edit history.**
+- **Polished app icon and launch artwork.**
+- **Extensive physical-device validation** for every camera/lens, RAW/ProRAW format, depth path, lighting condition, thermal state and final image-quality case.
 
 ## Device and API boundaries
 
