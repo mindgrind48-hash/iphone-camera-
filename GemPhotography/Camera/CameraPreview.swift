@@ -29,7 +29,7 @@ final class LivePreviewProcessor {
 
         lock.lock()
         frameCount += 1
-        let shouldRefreshMask = frameCount % 8 == 0
+        let shouldRefreshMask = frameCount == 1 || frameCount % 8 == 0
         let currentAdjustments = adjustments
         let currentBeauty = beauty
         var faceMask = cachedFaceMask
@@ -41,11 +41,21 @@ final class LivePreviewProcessor {
             currentAdjustments.skinRedness > 0.001
 
         if wantsFaceMask && shouldRefreshMask {
+            // Vision needs facial geometry, not a full-resolution photo. Detect on a
+            // reduced copy while constructing the resulting mask in original-frame
+            // coordinates, preserving alignment when the viewfinder is downsampled.
+            let analysisScale = min(1, 960 / max(input.extent.width, input.extent.height))
+            let analysisImage = analysisScale < 1
+                ? input.transformed(by: CGAffineTransform(scaleX: analysisScale, y: analysisScale))
+                : input
+            let analysisContext = CIContext(options: [.cacheIntermediates: false])
+            let analysisCGImage = analysisContext.createCGImage(analysisImage, from: analysisImage.extent)
             let request = VNDetectFaceLandmarksRequest()
-            let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, options: [:])
             let refreshedMask: CIImage?
             do {
-                try handler.perform([request])
+                if let analysisCGImage {
+                    try VNImageRequestHandler(cgImage: analysisCGImage, options: [:]).perform([request])
+                }
                 if let faces = request.results, !faces.isEmpty {
                     refreshedMask = PhotoProcessor.makeFaceSkinMask(
                         faces: faces,

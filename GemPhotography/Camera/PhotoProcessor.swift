@@ -53,17 +53,15 @@ enum PhotoProcessor {
             kCIInputRadiusKey: CGFloat(0.45 + effectiveStrength * 2.5)
         ]).cropped(to: extent)
 
-        let detail = image.applyingFilter("CIUnsharpMask", parameters: [
-            kCIInputRadiusKey: 1.2,
-            kCIInputIntensityKey: 0.35 + preservedTexture * 0.55
+        // Apply blur first, then restore a controlled amount of high-frequency detail
+        // to that softened image. The face mask chooses this result only inside the
+        // detected face-skin area; pixels outside the mask retain the original image.
+        let textureRestored = softened.applyingFilter("CIUnsharpMask", parameters: [
+            kCIInputRadiusKey: 1.0,
+            kCIInputIntensityKey: preservedTexture * 0.75
         ]).cropped(to: extent)
 
-        let softenedWithDetail = detail.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputBackgroundImageKey: softened,
-            kCIInputMaskImageKey: mask
-        ]).cropped(to: extent)
-
-        var result = softenedWithDetail.applyingFilter("CIBlendWithMask", parameters: [
+        var result = textureRestored.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: image,
             kCIInputMaskImageKey: mask
         ]).cropped(to: extent)
