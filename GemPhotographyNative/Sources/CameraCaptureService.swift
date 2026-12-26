@@ -222,16 +222,6 @@ final class CameraCaptureService: NSObject, ObservableObject {
 
     private func publishCapabilities(for device: AVCaptureDevice) {
         let rawTypes = photoOutput.availableRawPhotoPixelFormatTypes
-        var formats: [NativePhotoFormat] = [.heif, .jpeg]
-        if rawTypes.contains(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }) {
-            formats.append(.bayerRAW)
-            formats.append(.rawPlusHEIF)
-        }
-        if photoOutput.isAppleProRAWSupported,
-           rawTypes.contains(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }) {
-            formats.append(.appleProRAW)
-        }
-
         let codecs = Set(photoOutput.availablePhotoCodecTypes)
         var formats: [NativePhotoFormat] = []
         if codecs.contains(.hevc) { formats.append(.heif) }
