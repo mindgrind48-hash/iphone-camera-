@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'GemPhotography/**'
+      - 'GemPhotographyCore/**'
+      - 'Tests/**'
+      - 'Package.swift'
       - 'GemPhotography.xcodeproj/**'
       - '.github/workflows/ios-build.yml'
       - 'README.md'
@@ -32,6 +35,9 @@ jobs:
           ls /Applications | grep -i xcode || true
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Run unit tests
+        run: swift test --package-path . --parallel
 
       - name: List project schemes
         run: xcodebuild -project GemPhotography.xcodeproj -list
