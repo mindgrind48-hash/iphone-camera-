@@ -41,6 +41,7 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isFrontCamera = false
     @Published var flashEnabled = false
     @Published var isFlashAvailable = false
+    @Published var maxBracketedCapturePhotoCount = 0
     @Published var zoomFactor: CGFloat = 1
     @Published var availableLenses: [CameraLens] = []
     @Published var selectedLensID: String?
@@ -81,6 +82,7 @@ final class CameraManager: NSObject, ObservableObject {
     private var currentDevice: AVCaptureDevice?
     private var rearDevices: [AVCaptureDevice] = []
     private var photoDelegate: PhotoCaptureDelegate?
+    private var bracketDelegate: ExposureBracketDelegate?
     private var didConfigureSession = false
     private var analysisFrameCount = 0
     private var selectedDimensions: CMVideoDimensions?
@@ -233,12 +235,14 @@ final class CameraManager: NSObject, ObservableObject {
         let minBias = Double(device.minExposureTargetBias)
         let maxBias = Double(device.maxExposureTargetBias)
         let currentBias = Double(device.exposureTargetBias)
+        let bracketCount = photoOutput.maxBracketedCapturePhotoCount
 
         DispatchQueue.main.async {
             self.isFrontCamera = device.position == .front
             self.selectedLensID = device.uniqueID
             self.availableLenses = device.position == .back ? lensChoices : []
             self.isFlashAvailable = device.hasFlash
+            self.maxBracketedCapturePhotoCount = bracketCount
             self.zoomFactor = device.videoZoomFactor
             self.isoRange = minISO...maxISO
             self.shutterRange = min(minShutter, maxShutter)...max(minShutter, maxShutter)
@@ -615,6 +619,108 @@ final class CameraManager: NSObject, ObservableObject {
         update(&beauty)
     }
 
+    func captureExposureBracket() {
+        guard isCameraReady, !isCapturing else { return }
+        isCapturing = true
+        statusMessage = "Preparing 3-shot exposure bracket…"
+
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            guard self.photoOutput.maxBracketedCapturePhotoCount >= 3 else {
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    self.statusMessage = "This camera does not support a 3-shot exposure bracket."
+                }
+                return
+            }
+            guard device.exposureMode == .continuousAutoExposure else {
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    self.statusMessage = "Switch to automatic exposure before using exposure bracketing."
+                }
+                return
+            }
+
+            let minimumBias = Double(device.minExposureTargetBias)
+            let maximumBias = Double(device.maxExposureTargetBias)
+            let requestedBiases = [-2.0, 0.0, 2.0].map {
+                CapturePolicy.clamp($0, lower: minimumBias, upper: maximumBias)
+            }
+            guard Set(requestedBiases).count == 3 else {
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    self.statusMessage = "This camera's exposure range is too narrow for a -2 / 0 / +2 EV bracket."
+                }
+                return
+            }
+
+            let makeSettings = AVCaptureAutoExposureBracketedStillImageSettings.autoExposureSettings(exposureTargetBias:)
+            let bracketedSettings = requestedBiases.map { makeSettings(Float($0)) }
+            let codec: AVVideoCodecType = self.photoOutput.availablePhotoCodecTypes.contains(.hevc) ? .hevc : .jpeg
+            let settings = AVCapturePhotoBracketSettings(
+                rawPixelFormatType: 0,
+                processedFormat: [AVVideoCodecKey: codec],
+                bracketedSettings: bracketedSettings
+            )
+            settings.isLensStabilizationEnabled = self.photoOutput.isLensStabilizationDuringBracketedCaptureSupported
+            settings.photoQualityPrioritization = .quality
+            if let dimensions = self.selectedDimensions {
+                settings.maxPhotoDimensions = dimensions
+            }
+            if device.hasFlash {
+                settings.flashMode = self.flashEnabled ? .on : .off
+            }
+
+            let fileExtension = codec == .hevc ? "heic" : "jpg"
+            let delegate = ExposureBracketDelegate { [weak self] frames, error in
+                guard let self else { return }
+                self.finishExposureBracket(frames, fileExtension: fileExtension, error: error)
+            }
+            self.bracketDelegate = delegate
+            self.photoOutput.capturePhoto(with: settings, delegate: delegate)
+            DispatchQueue.main.async {
+                self.statusMessage = "Capturing -2 / 0 / +2 EV bracket…"
+            }
+        }
+    }
+
+    private func finishExposureBracket(_ frames: [Data], fileExtension: String, error: Error?) {
+        if let error {
+            DispatchQueue.main.async {
+                self.isCapturing = false
+                self.statusMessage = "Bracket capture failed: \(error.localizedDescription)"
+                self.bracketDelegate = nil
+            }
+            return
+        }
+        guard frames.count == 3 else {
+            DispatchQueue.main.async {
+                self.isCapturing = false
+                self.statusMessage = "Bracket incomplete: received \(frames.count) of 3 frames."
+                self.bracketDelegate = nil
+            }
+            return
+        }
+
+        let assets = frames.enumerated().map { index, data in
+            (data, "GemPhoto-Bracket-\(index + 1)-\(UUID().uuidString).\(fileExtension)")
+        }
+        savePhotoAssets(assets) { [weak self] success, message in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                self.isCapturing = false
+                let middle = frames[1]
+                self.latestOriginalData = middle
+                self.latestProcessedData = middle
+                self.latestPhoto = UIImage(data: middle)
+                self.statusMessage = success
+                    ? "Saved all 3 exposure bracket frames."
+                    : "Bracket captured, but saving failed: \(message)"
+                self.bracketDelegate = nil
+            }
+        }
+    }
+
     func capturePhoto(after delay: TimeInterval = 0) {
         guard isCameraReady, !isCapturing else { return }
         if delay > 0 {
@@ -893,6 +999,42 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
             self.histogram = normalized
             self.highlightPercent = highlight
         }
+    }
+}
+
+private final class ExposureBracketDelegate: NSObject, AVCapturePhotoCaptureDelegate {
+    private var frames: [(Int, Data)] = []
+    private var captureError: Error?
+    private let completion: ([Data], Error?) -> Void
+
+    init(completion: @escaping ([Data], Error?) -> Void) {
+        self.completion = completion
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        if let error {
+            captureError = error
+            return
+        }
+        guard let data = photo.fileDataRepresentation(), !data.isEmpty else {
+            captureError = CameraManagerError.captureFailed
+            return
+        }
+        frames.append((photo.sequenceCount, data))
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
+        error: Error?
+    ) {
+        if let error { captureError = error }
+        let ordered = frames.sorted { $0.0 < $1.0 }.map(\.1)
+        completion(ordered, captureError)
     }
 }
 
