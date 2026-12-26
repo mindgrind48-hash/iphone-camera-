@@ -46,6 +46,16 @@ public enum CapturePolicy {
         clamp(value, lower: 0, upper: 1)
     }
 
+    /// Safe normalized threshold for a processed-preview zebra warning.
+    public static func previewZebraThreshold(_ value: Double) -> Double {
+        clamp(value, lower: 0.65, upper: 0.995)
+    }
+
+    /// Safe 0...1 strength for preview edge highlighting.
+    public static func previewAssistStrength(_ value: Double) -> Double {
+        normalizedEffectStrength(value)
+    }
+
     /// High texture-preservation values reduce the amount of smoothing applied.
     public static func effectiveSkinSmoothing(
         smoothing: Double,

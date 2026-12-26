@@ -15,6 +15,7 @@ final class LivePreviewProcessor {
     private var latestImage: CIImage?
     private var adjustments = PhotoAdjustments()
     private var beauty = BeautySettings()
+    private var previewAssistSettings = PreviewAssistSettings()
     private var cachedFaceMask: CIImage?
     private var frameCount = 0
     private var faceMaskGeneration = 0
@@ -77,6 +78,12 @@ final class LivePreviewProcessor {
         lock.unlock()
     }
 
+    func updatePreviewAssistSettings(_ settings: PreviewAssistSettings) {
+        lock.lock()
+        previewAssistSettings = settings
+        lock.unlock()
+    }
+
     func process(pixelBuffer: CVPixelBuffer) {
         lock.lock()
         let hasVisibleConsumer = previewConsumerCount > 0
@@ -104,6 +111,7 @@ final class LivePreviewProcessor {
         frameCount += 1
         let currentAdjustments = adjustments
         let currentBeauty = beauty
+        let currentPreviewAssistSettings = previewAssistSettings
         let maskGeneration = faceMaskGeneration
         let shouldRefreshMask = faceMaskNeedsRefresh ||
             CapturePolicy.shouldRefreshFaceMask(frameNumber: frameCount, interval: 8)
@@ -172,7 +180,8 @@ final class LivePreviewProcessor {
             source: previewImage,
             adjustments: currentAdjustments,
             beauty: currentBeauty,
-            faceMask: faceMask
+            faceMask: faceMask,
+            previewAssistSettings: currentPreviewAssistSettings
         )
         lock.lock()
         latestImage = processed
@@ -200,6 +209,7 @@ struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let processor: LivePreviewProcessor
     let isFrontCamera: Bool
+    let previewAssistSettings: PreviewAssistSettings
     let onRenderedFPS: (Double) -> Void
     let onFocus: (CGPoint) -> Void
 
@@ -208,6 +218,7 @@ struct CameraPreview: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> PreviewContainerView {
+        processor.updatePreviewAssistSettings(previewAssistSettings)
         let view = PreviewContainerView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
@@ -265,6 +276,7 @@ struct CameraPreview: UIViewRepresentable {
             uiView.previewLayer.session = session
         }
         configurePreviewConnection(uiView.previewLayer.connection)
+        processor.updatePreviewAssistSettings(previewAssistSettings)
         context.coordinator.updateProcessor(processor)
         context.coordinator.onFocus = onFocus
         context.coordinator.onRenderedFPS = onRenderedFPS

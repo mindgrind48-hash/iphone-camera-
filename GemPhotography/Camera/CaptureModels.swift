@@ -202,6 +202,13 @@ struct PhotoAdjustments: Codable {
     }
 }
 
+struct PreviewAssistSettings: Equatable {
+    var zebraEnabled: Bool = false
+    var zebraThreshold: Double = 0.92
+    var focusPeakingEnabled: Bool = false
+    var focusPeakingStrength: Double = 0.65
+}
+
 struct BeautySettings: Codable {
     var skinSmoothing: Double = 0
     var texturePreservation: Double = 0.8

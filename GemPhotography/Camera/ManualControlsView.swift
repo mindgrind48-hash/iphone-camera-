@@ -6,6 +6,19 @@ struct ManualControlsView: View {
     @State private var showingPresetNamePrompt = false
     @State private var isImportingLUT = false
     @State private var newPresetName = ""
+    @AppStorage("gemPhotography.preview.zebra.enabled") private var zebraEnabled = false
+    @AppStorage("gemPhotography.preview.zebra.threshold") private var zebraThreshold = 0.92
+    @AppStorage("gemPhotography.preview.focusPeaking.enabled") private var focusPeakingEnabled = false
+    @AppStorage("gemPhotography.preview.focusPeaking.strength") private var focusPeakingStrength = 0.65
+
+    private var previewAssistSettings: PreviewAssistSettings {
+        PreviewAssistSettings(
+            zebraEnabled: zebraEnabled,
+            zebraThreshold: zebraThreshold,
+            focusPeakingEnabled: focusPeakingEnabled,
+            focusPeakingStrength: focusPeakingStrength
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -14,6 +27,7 @@ struct ManualControlsView: View {
                     session: camera.session,
                     processor: camera.livePreviewProcessor,
                     isFrontCamera: camera.isFrontCamera,
+                    previewAssistSettings: previewAssistSettings,
                     onRenderedFPS: { camera.recordPreviewRenderFPS($0) }
                 ) { point in
                     camera.focus(at: point)
@@ -24,6 +38,32 @@ struct ManualControlsView: View {
                 .padding(.top, 8)
 
                 Form {
+                Section("Viewfinder focus & exposure aids") {
+                    Toggle("Zebra highlight warning", isOn: $zebraEnabled)
+                    if zebraEnabled {
+                        valueSlider(
+                            "Processed-preview highlight threshold",
+                            value: $zebraThreshold,
+                            range: 0.70...0.99,
+                            suffix: "%",
+                            format: { "\(Int($0 * 100))" }
+                        )
+                    }
+
+                    Toggle("Focus peaking edge assist", isOn: $focusPeakingEnabled)
+                    if focusPeakingEnabled {
+                        valueSlider(
+                            "Peaking strength",
+                            value: $focusPeakingStrength,
+                            range: 0.2...1.0,
+                            suffix: ""
+                        )
+                    }
+                    Text("Zebras mark bright areas in the processed viewfinder at the selected approximate threshold. Focus peaking highlights high-contrast edges as a focusing aid; it is not a sensor focus map. Both overlays are preview-only and are never saved into your photo.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Capture format") {
                     Picker("Format", selection: Binding(
                         get: { camera.captureMode },

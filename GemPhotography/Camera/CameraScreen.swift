@@ -6,6 +6,19 @@ struct CameraScreen: View {
     @State private var showManualControls = false
     @State private var showPhotoLibrary = false
     @State private var zoomAtGestureStart: CGFloat = 1
+    @AppStorage("gemPhotography.preview.zebra.enabled") private var zebraEnabled = false
+    @AppStorage("gemPhotography.preview.zebra.threshold") private var zebraThreshold = 0.92
+    @AppStorage("gemPhotography.preview.focusPeaking.enabled") private var focusPeakingEnabled = false
+    @AppStorage("gemPhotography.preview.focusPeaking.strength") private var focusPeakingStrength = 0.65
+
+    private var previewAssistSettings: PreviewAssistSettings {
+        PreviewAssistSettings(
+            zebraEnabled: zebraEnabled,
+            zebraThreshold: zebraThreshold,
+            focusPeakingEnabled: focusPeakingEnabled,
+            focusPeakingStrength: focusPeakingStrength
+        )
+    }
 
     var body: some View {
         ZStack {
@@ -16,6 +29,7 @@ struct CameraScreen: View {
                     session: camera.session,
                     processor: camera.livePreviewProcessor,
                     isFrontCamera: camera.isFrontCamera,
+                    previewAssistSettings: previewAssistSettings,
                     onRenderedFPS: { camera.recordPreviewRenderFPS($0) }
                 ) { devicePoint in
                     camera.focus(at: devicePoint)

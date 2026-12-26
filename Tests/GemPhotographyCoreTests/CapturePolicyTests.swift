@@ -112,6 +112,16 @@ final class CapturePolicyTests: XCTestCase {
         ))
     }
 
+    func testPreviewAssistSettingsAreClamped() {
+        XCTAssertEqual(CapturePolicy.previewZebraThreshold(0.2), 0.65)
+        XCTAssertEqual(CapturePolicy.previewZebraThreshold(0.92), 0.92)
+        XCTAssertEqual(CapturePolicy.previewZebraThreshold(1.2), 0.995)
+        XCTAssertEqual(CapturePolicy.previewZebraThreshold(.nan), 0.65)
+        XCTAssertEqual(CapturePolicy.previewAssistStrength(-0.5), 0)
+        XCTAssertEqual(CapturePolicy.previewAssistStrength(0.45), 0.45)
+        XCTAssertEqual(CapturePolicy.previewAssistStrength(2), 1)
+    }
+
     func testPreviewScaleAndFaceAnalysisCadence() {
         XCTAssertEqual(CapturePolicy.previewScale(width: 1280, height: 720), 1)
         XCTAssertEqual(CapturePolicy.previewScale(width: 4032, height: 3024), 1920.0 / 4032.0)

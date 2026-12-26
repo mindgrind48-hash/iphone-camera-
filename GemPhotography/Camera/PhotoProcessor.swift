@@ -22,14 +22,100 @@ enum PhotoProcessor {
         source: CIImage,
         adjustments: PhotoAdjustments,
         beauty: BeautySettings,
-        faceMask: CIImage?
+        faceMask: CIImage?,
+        previewAssistSettings: PreviewAssistSettings = PreviewAssistSettings()
     ) -> CIImage {
         var image = source
         if let faceMask,
            (beauty.skinSmoothing > 0.001 || beauty.blemishSoftening > 0.001) {
             image = applySkinSmoothing(to: image, settings: beauty, mask: faceMask)
         }
-        return applyColorAndStyle(to: image, adjustments: adjustments, skinMask: faceMask)
+        image = applyColorAndStyle(to: image, adjustments: adjustments, skinMask: faceMask)
+        return applyPreviewAssistOverlays(to: image, settings: previewAssistSettings)
+    }
+
+    private static func makeLuminanceMask(
+        from image: CIImage,
+        threshold: Double,
+        thresholdScale: Double
+    ) -> CIImage {
+        let extent = image.extent
+        let luminance = image.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0),
+            "inputGVector": CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0),
+            "inputBVector": CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)
+        ]).cropped(to: extent)
+
+        let scale = CGFloat(max(1, thresholdScale))
+        let normalizedThreshold = CapturePolicy.clamp(threshold, lower: 0, upper: 1)
+        let bias = -normalizedThreshold * Double(scale)
+        return luminance
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: scale, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: scale, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: scale, y: 0, z: 0, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
+            ])
+            .applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
+            ])
+            .cropped(to: extent)
+    }
+
+    private static func applyPreviewAssistOverlays(
+        to source: CIImage,
+        settings: PreviewAssistSettings
+    ) -> CIImage {
+        let extent = source.extent
+        var image = source
+
+        if settings.focusPeakingEnabled {
+            let strength = CapturePolicy.previewAssistStrength(settings.focusPeakingStrength)
+            if strength > 0.001 {
+                // CIEdges is a practical edge-based focusing aid, not a physical
+                // focus-plane/depth map. It is deliberately visible only in preview.
+                let edges = image.applyingFilter("CIEdges", parameters: [
+                    "inputIntensity": 2.0 + strength * 10.0
+                ]).cropped(to: extent)
+                let edgeMask = makeLuminanceMask(
+                    from: edges,
+                    threshold: 0.18 + (1 - strength) * 0.18,
+                    thresholdScale: 12
+                )
+                let peakColor = CIImage(
+                    color: CIColor(red: 0.10, green: 1.0, blue: 0.28, alpha: 0.82)
+                ).cropped(to: extent)
+                image = peakColor.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: image,
+                    kCIInputMaskImageKey: edgeMask
+                ]).cropped(to: extent)
+            }
+        }
+
+        if settings.zebraEnabled {
+            let threshold = CapturePolicy.previewZebraThreshold(settings.zebraThreshold)
+            let highlightMask = makeLuminanceMask(
+                from: image,
+                threshold: threshold,
+                thresholdScale: 24
+            )
+            let stripes = CIFilter.stripesGenerator()
+            stripes.center = CGPoint(x: extent.midX, y: extent.midY)
+            stripes.color0 = CIColor(red: 1.0, green: 0.82, blue: 0.10, alpha: 0.86)
+            stripes.color1 = CIColor(red: 1.0, green: 0.82, blue: 0.10, alpha: 0.10)
+            stripes.width = 12
+            stripes.sharpness = 0.72
+            if let pattern = stripes.outputImage?.cropped(to: extent) {
+                image = pattern.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: image,
+                    kCIInputMaskImageKey: highlightMask
+                ]).cropped(to: extent)
+            }
+        }
+        return image
     }
 
     private static func detectFaceSkinMask(in image: CIImage) -> CIImage? {
