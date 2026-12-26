@@ -16,12 +16,51 @@ final class LivePreviewProcessor {
     private var beauty = BeautySettings()
     private var cachedFaceMask: CIImage?
     private var frameCount = 0
+    private var faceMaskGeneration = 0
+    private var faceMaskNeedsRefresh = true
     private let analysisContext = CIContext(options: [.cacheIntermediates: false])
+
+    private static func requiresFaceMask(
+        adjustments: PhotoAdjustments,
+        beauty: BeautySettings
+    ) -> Bool {
+        beauty.skinSmoothing > 0.001 ||
+        beauty.blemishSoftening > 0.001 ||
+        abs(adjustments.skinTone) > 0.001 ||
+        adjustments.skinRedness > 0.001 ||
+        adjustments.texture > 0.001
+    }
 
     func update(adjustments: PhotoAdjustments, beauty: BeautySettings) {
         lock.lock()
+        let previouslyNeeded = Self.requiresFaceMask(
+            adjustments: self.adjustments,
+            beauty: self.beauty
+        )
+        let currentlyNeeded = Self.requiresFaceMask(
+            adjustments: adjustments,
+            beauty: beauty
+        )
+        if CapturePolicy.shouldInvalidateFaceMask(
+            previouslyNeeded: previouslyNeeded,
+            currentlyNeeded: currentlyNeeded
+        ) {
+            faceMaskGeneration &+= 1
+            cachedFaceMask = nil
+            faceMaskNeedsRefresh = currentlyNeeded
+        }
         self.adjustments = adjustments
         self.beauty = beauty
+        lock.unlock()
+    }
+
+    /// Called after changing the active camera/lens so a mask from the previous
+    /// field of view cannot be painted over the new viewfinder.
+    func invalidateFaceMask() {
+        lock.lock()
+        faceMaskGeneration &+= 1
+        cachedFaceMask = nil
+        faceMaskNeedsRefresh = true
         lock.unlock()
     }
 
@@ -31,17 +70,21 @@ final class LivePreviewProcessor {
 
         lock.lock()
         frameCount += 1
-        let shouldRefreshMask = frameCount == 1 || frameCount % 8 == 0
         let currentAdjustments = adjustments
         let currentBeauty = beauty
+        let maskGeneration = faceMaskGeneration
+        let shouldRefreshMask = faceMaskNeedsRefresh ||
+            CapturePolicy.shouldRefreshFaceMask(frameNumber: frameCount, interval: 8)
+        if shouldRefreshMask {
+            faceMaskNeedsRefresh = false
+        }
         var faceMask = cachedFaceMask
         lock.unlock()
 
-        let wantsFaceMask = currentBeauty.skinSmoothing > 0.001 ||
-            currentBeauty.blemishSoftening > 0.001 ||
-            abs(currentAdjustments.skinTone) > 0.001 ||
-            currentAdjustments.skinRedness > 0.001 ||
-            currentAdjustments.texture > 0.001
+        let wantsFaceMask = Self.requiresFaceMask(
+            adjustments: currentAdjustments,
+            beauty: currentBeauty
+        )
 
         if wantsFaceMask && shouldRefreshMask {
             // Vision needs facial geometry, not a full-resolution photo. Detect on a
@@ -69,9 +112,15 @@ final class LivePreviewProcessor {
             } catch {
                 refreshedMask = nil
             }
-            faceMask = refreshedMask
             lock.lock()
-            cachedFaceMask = refreshedMask
+            if faceMaskGeneration == maskGeneration {
+                faceMask = refreshedMask
+                cachedFaceMask = refreshedMask
+            } else {
+                // The camera or effect mode changed during Vision analysis.
+                // Never publish a mask generated for an obsolete camera frame.
+                faceMask = nil
+            }
             lock.unlock()
         } else if !wantsFaceMask {
             faceMask = nil
@@ -115,6 +164,8 @@ final class LivePreviewProcessor {
         latestImage = nil
         cachedFaceMask = nil
         frameCount = 0
+        faceMaskGeneration &+= 1
+        faceMaskNeedsRefresh = true
         lock.unlock()
     }
 }
@@ -134,7 +185,7 @@ struct CameraPreview: UIViewRepresentable {
         let view = PreviewContainerView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
-        view.previewLayer.opacity = 0
+        view.previewLayer.opacity = 1
         configurePreviewConnection(view.previewLayer.connection)
 
         if let metalDevice = MTLCreateSystemDefaultDevice() {
@@ -147,14 +198,17 @@ struct CameraPreview: UIViewRepresentable {
             metalView.enableSetNeedsDisplay = false
             metalView.isPaused = false
             metalView.preferredFramesPerSecond = 30
-            metalView.clearColor = MTLClearColorMake(0, 0, 0, 1)
-            metalView.isOpaque = true
+            metalView.clearColor = MTLClearColorMake(0, 0, 0, 0)
+            metalView.backgroundColor = .clear
+            metalView.isOpaque = false
+            metalView.layer.isOpaque = false
             metalView.isUserInteractionEnabled = false
             metalView.delegate = context.coordinator
             let displayColorSpace = CGColorSpace(name: CGColorSpace.displayP3)
                 ?? CGColorSpaceCreateDeviceRGB()
             if let metalLayer = metalView.layer as? CAMetalLayer {
                 metalLayer.colorspace = displayColorSpace
+                metalLayer.isOpaque = false
             }
             if context.coordinator.attach(device: metalDevice) {
                 view.addSubview(metalView)

@@ -93,6 +93,25 @@ final class CapturePolicyTests: XCTestCase {
         XCTAssertEqual(protected, 0.8 * 0.28, accuracy: 0.000001)
     }
 
+    func testFaceMaskInvalidatesOnlyWhenFaceEffectsBecomeNeededOrUnused() {
+        XCTAssertTrue(CapturePolicy.shouldInvalidateFaceMask(
+            previouslyNeeded: false,
+            currentlyNeeded: true
+        ))
+        XCTAssertTrue(CapturePolicy.shouldInvalidateFaceMask(
+            previouslyNeeded: true,
+            currentlyNeeded: false
+        ))
+        XCTAssertFalse(CapturePolicy.shouldInvalidateFaceMask(
+            previouslyNeeded: true,
+            currentlyNeeded: true
+        ))
+        XCTAssertFalse(CapturePolicy.shouldInvalidateFaceMask(
+            previouslyNeeded: false,
+            currentlyNeeded: false
+        ))
+    }
+
     func testPreviewScaleAndFaceAnalysisCadence() {
         XCTAssertEqual(CapturePolicy.previewScale(width: 1280, height: 720), 1)
         XCTAssertEqual(CapturePolicy.previewScale(width: 4032, height: 3024), 1920.0 / 4032.0)

@@ -117,19 +117,20 @@ The current app is a feature-rich **development build**, not the final completio
 - The capture-priority selector chooses speed versus photo quality; it is not an HDR/SDR switch. The virtual-device fusion selector controls multi-camera fusion only; it does not turn off all Apple ISP processing.
 - Bayer RAW is the least-processed available RAW path when supported; Apple ProRAW is scene-referred but demosaiced and partially processed; HEIF/JPEG are system-processed formats.
 - "RAW" here means a raw format genuinely exposed by the active AVCapturePhotoOutput. It does not imply that every Apple sensor/ISP stage is bypassed.
-- Beauty and film looks currently run after capture; they are not live viewfinder effects.
+- Beauty and film looks use the live preview and the shared still-photo grading pipeline. Face masking remains a Vision face-landmark approximation; see the live-processing limitations below.
 - The successful build uses Xcode 26.6 / iOS 26.5 SDK and minimum deployment target iOS 17. It can be tested on later iOS releases when API/runtime compatibility permits, but does not compile APIs exclusive to an iOS 27.3 SDK.
 
 ## Build and CI
 
 The GitHub Actions workflow runs on `macos-26-intel` and:
-1. Verifies the Intel runner and Xcode installation.
-2. Runs `Tests/CapturePolicySmokeTests.swift` with `swiftc`.
+1. Verifies the runner architecture and Xcode installation.
+2. Runs the Swift Package unit tests and capture-policy smoke tests.
 3. Lists the Xcode project/scheme.
 4. Builds Release for generic iPhoneOS with signing disabled.
 5. Validates the built `.app` bundle identity and executable.
-6. Packages an unsigned IPA, then reads the packaged `Info.plist` back and validates the bundle identifier, executable and app package type.
-7. Uploads the unsigned IPA artifact.
+6. Packages an unsigned IPA, then validates its bundle identifier, executable and app package type.
+7. Exports the complete tracked source as ZIP and TXT, with a manifest and SHA-256 checksums.
+8. Uploads the IPA and source export as separate workflow artifacts.
 
 Open `GemPhotography.xcodeproj` in Xcode on macOS, select the `GemPhotography` scheme, configure your signing team, then run on a physical iPhone. Camera hardware is not available in the simulator. Physical-device testing remains necessary for lens availability, RAW/ProRAW output, focus, exposure, white balance, depth/mattes, thermal behavior and image quality.
 

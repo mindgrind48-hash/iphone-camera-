@@ -54,6 +54,9 @@ struct CapturePolicySmokeTests {
         check("Face detection starts on the first frame", CapturePolicy.shouldRefreshFaceMask(frameNumber: 1))
         check("Face detection refreshes at the configured interval", CapturePolicy.shouldRefreshFaceMask(frameNumber: 16, interval: 8))
         check("Face detection skips intermediate frames", !CapturePolicy.shouldRefreshFaceMask(frameNumber: 15, interval: 8))
+        check("Face mask refreshes when effects become active", CapturePolicy.shouldInvalidateFaceMask(previouslyNeeded: false, currentlyNeeded: true))
+        check("Face mask clears when all face effects turn off", CapturePolicy.shouldInvalidateFaceMask(previouslyNeeded: true, currentlyNeeded: false))
+        check("Face mask does not refresh on every slider tick", !CapturePolicy.shouldInvalidateFaceMask(previouslyNeeded: true, currentlyNeeded: true))
 
         let sizes = CapturePolicy.sortedResolutions([
             PhotoSizeOption(width: 4032, height: 3024),

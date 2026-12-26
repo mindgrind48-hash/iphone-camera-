@@ -511,6 +511,7 @@ final class CameraManager: NSObject, ObservableObject {
             session.addInput(newInput)
             currentInput = newInput
             currentDevice = device
+            livePreviewProcessor.invalidateFaceMask()
             configureVideoOutputConnection(for: device)
             selectedDimensions = Self.largestPhotoDimensions(for: device)
             if let selectedDimensions {
