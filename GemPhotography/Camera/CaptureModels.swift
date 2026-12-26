@@ -78,6 +78,7 @@ struct BeautySettings: Codable {
     var skinSmoothing: Double = 0
     var texturePreservation: Double = 0.8
     var blemishSoftening: Double = 0
+    var backgroundBlur: Double = 0
 }
 
 struct CapturedPhotoBundle {
