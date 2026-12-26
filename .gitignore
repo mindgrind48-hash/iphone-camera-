@@ -1,0 +1,15 @@
+# Xcode
+.DS_Store
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+
+# Signing and local configuration
+*.mobileprovision
+*.p12
+*.cer
+*.key
+Secrets.xcconfig
