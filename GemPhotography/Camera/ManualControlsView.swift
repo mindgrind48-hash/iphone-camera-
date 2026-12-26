@@ -6,89 +6,260 @@ struct ManualControlsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Capture format") {
+                    Picker("Format", selection: Binding(
+                        get: { camera.captureMode },
+                        set: { camera.setCaptureMode($0) }
+                    )) {
+                        ForEach(camera.availableCaptureModes) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    Picker("Resolution", selection: Binding(
+                        get: { camera.selectedResolutionID ?? camera.availableResolutions.last?.id ?? "" },
+                        set: { camera.setResolution(id: $0) }
+                    )) {
+                        ForEach(camera.availableResolutions) { resolution in
+                            Text(resolution.title).tag(resolution.id)
+                        }
+                    }
+                    Toggle("Live histogram", isOn: $camera.histogramEnabled)
+                    Text("Formats and resolutions are listed only when the active camera reports support. RAW + HEIF saves a separate RAW original and processed image.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Exposure") {
                     Toggle("Automatic exposure", isOn: Binding(
                         get: { !camera.manualExposureEnabled },
                         set: { enabled in
-                            if enabled {
-                                camera.useAutomaticExposure()
-                            } else {
-                                camera.setManualISO(camera.manualISO)
-                            }
+                            if enabled { camera.useAutomaticExposure() }
+                            else { camera.setManualISO(camera.manualISO) }
                         }
                     ))
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("ISO")
-                            Spacer()
-                            Text("\(Int(camera.manualISO))")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Slider(
-                            value: Binding(
-                                get: { camera.manualISO },
-                                set: { camera.setManualISO($0) }
-                            ),
-                            in: camera.isoRange
-                        )
-                        .disabled(!camera.manualExposureEnabled)
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Shutter")
-                            Spacer()
-                            Text(shutterLabel(camera.manualShutter))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Slider(
-                            value: Binding(
-                                get: { camera.manualShutter },
-                                set: { camera.setManualShutter($0) }
-                            ),
-                            in: camera.shutterRange
-                        )
-                        .disabled(!camera.manualExposureEnabled)
-                    }
+                    valueSlider("ISO", value: Binding(
+                        get: { camera.manualISO },
+                        set: { camera.setManualISO($0) }
+                    ), range: camera.isoRange, suffix: "")
+                    valueSlider("Shutter", value: Binding(
+                        get: { camera.manualShutter },
+                        set: { camera.setManualShutter($0) }
+                    ), range: camera.shutterRange, suffix: " s", format: { value in
+                        value >= 1 ? String(format: "%.2f", value) : "1/\(Int((1 / value).rounded()))"
+                    })
+                    .disabled(!camera.manualExposureEnabled)
                 }
 
-                Section("Zoom") {
-                    HStack {
-                        Text("Magnification")
-                        Spacer()
-                        Text(String(format: "%.1f×", camera.zoomFactor))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+                Section("Focus") {
+                    Toggle("Automatic focus", isOn: Binding(
+                        get: { !camera.manualFocusEnabled },
+                        set: { enabled in
+                            if enabled { camera.useAutomaticFocus() }
+                            else { camera.setManualFocus(camera.focusPosition) }
+                        }
+                    ))
                     Slider(value: Binding(
-                        get: { camera.zoomFactor },
-                        set: { camera.setZoom($0) }
-                    ), in: 1...max(1.01, min(15, camera.zoomFactor < 1 ? 1 : 15)))
-                }
-
-                Section {
-                    Text("Only controls supported by the active camera are applied. This initial build captures JPEG stills; RAW, ProRAW, HEIF, skin processing and film looks are planned features, not active controls yet.")
+                        get: { camera.focusPosition },
+                        set: { camera.setManualFocus($0) }
+                    ), in: 0...1)
+                    .disabled(!camera.manualFocusEnabled)
+                    Text("Manual focus is a lens-position control from near to far. Tap the viewfinder to autofocus.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } header: {
-                    Text("About this build")
+                }
+
+                Section("White balance") {
+                    Toggle("Automatic white balance", isOn: Binding(
+                        get: { !camera.manualWhiteBalanceEnabled },
+                        set: { enabled in
+                            if enabled { camera.useAutomaticWhiteBalance() }
+                            else { camera.setWhiteBalance(kelvin: camera.whiteBalanceKelvin, tint: camera.whiteBalanceTint) }
+                        }
+                    ))
+                    valueSlider("Temperature", value: Binding(
+                        get: { camera.whiteBalanceKelvin },
+                        set: { camera.setWhiteBalance(kelvin: $0, tint: camera.whiteBalanceTint) }
+                    ), range: 2500...10000, suffix: " K", format: { String(Int($0)) })
+                    valueSlider("Tint", value: Binding(
+                        get: { camera.whiteBalanceTint },
+                        set: { camera.setWhiteBalance(kelvin: camera.whiteBalanceKelvin, tint: $0) }
+                    ), range: -150...150, suffix: "", format: { String(Int($0)) })
+                    .disabled(!camera.manualWhiteBalanceEnabled)
+                }
+
+                Section("Photographic look") {
+                    Picker("Style", selection: Binding(
+                        get: { camera.adjustments.look },
+                        set: { value in camera.updateAdjustments { $0.look = value } }
+                    )) {
+                        ForEach(PhotoLook.allCases) { look in
+                            Text(look.rawValue).tag(look)
+                        }
+                    }
+                    valueSlider("Exposure", value: adjustmentBinding(\.exposure), range: -2...2, suffix: " EV")
+                    valueSlider("Contrast", value: adjustmentBinding(\.contrast), range: 0.5...1.6, suffix: "")
+                    valueSlider("Saturation", value: adjustmentBinding(\.saturation), range: 0...1.8, suffix: "")
+                    valueSlider("Warmth", value: adjustmentBinding(\.warmth), range: -1...1, suffix: "")
+                    valueSlider("Vibrance", value: adjustmentBinding(\.vibrance), range: -1...1, suffix: "")
+                    valueSlider("Sharpness", value: adjustmentBinding(\.sharpness), range: 0...1, suffix: "")
+                    valueSlider("Vignette", value: adjustmentBinding(\.vignette), range: 0...1.2, suffix: "")
+                }
+
+                Section("Beauty retouch") {
+                    valueSlider("Skin smoothing", value: beautyBinding(\.skinSmoothing), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Texture preservation", value: beautyBinding(\.texturePreservation), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    valueSlider("Blemish softening", value: beautyBinding(\.blemishSoftening), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    Text("Beauty is applied after capture to detected face regions. The untouched original is preserved. Live beauty preview and precise skin segmentation are not implemented yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Camera Controls")
+            .navigationTitle("Photography Studio")
             .navigationBarTitleDisplayMode(.inline)
         }
         .preferredColorScheme(.dark)
     }
 
-    private func shutterLabel(_ seconds: Double) -> String {
-        guard seconds > 0 else { return "—" }
-        let denominator = 1.0 / seconds
-        if denominator >= 1 {
-            return "1/\(Int(denominator.rounded())) s"
+    private func adjustmentBinding(_ keyPath: WritableKeyPath<PhotoAdjustments, Double>) -> Binding<Double> {
+        Binding(
+            get: { camera.adjustments[keyPath: keyPath] },
+            set: { value in camera.updateAdjustments { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    private func beautyBinding(_ keyPath: WritableKeyPath<BeautySettings, Double>) -> Binding<Double> {
+        Binding(
+            get: { camera.beauty[keyPath: keyPath] },
+            set: { value in camera.updateBeauty { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    private func valueSlider(
+        _ title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        suffix: String,
+        format: ((Double) -> String)? = nil
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text((format?(value.wrappedValue) ?? String(format: "%.2f", value.wrappedValue)) + suffix)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: range)
         }
-        return String(format: "%.2f s", seconds)
+    }
+}
+
+struct PhotoEditorView: View {
+    @ObservedObject var camera: CameraManager
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    if let image = camera.latestPhoto {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                    } else {
+                        ContentUnavailableView("No preview", systemImage: "photo")
+                    }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Beauty")
+                            .font(.headline)
+                        editorSlider("Skin smoothing", keyPath: \.skinSmoothing, isBeauty: true)
+                        editorSlider("Texture preservation", keyPath: \.texturePreservation, isBeauty: true)
+                        editorSlider("Blemish softening", keyPath: \.blemishSoftening, isBeauty: true)
+                    }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Colour")
+                            .font(.headline)
+                        Picker("Film look", selection: Binding(
+                            get: { camera.adjustments.look },
+                            set: { camera.updateAdjustments { $0.look = $1 } }
+                        )) {
+                            ForEach(PhotoLook.allCases) { look in Text(look.rawValue).tag(look) }
+                        }
+                        .pickerStyle(.menu)
+                        editorSlider("Exposure", keyPath: \.exposure, isBeauty: false, range: -2...2)
+                        editorSlider("Contrast", keyPath: \.contrast, isBeauty: false, range: 0.5...1.6)
+                        editorSlider("Saturation", keyPath: \.saturation, isBeauty: false, range: 0...1.8)
+                        editorSlider("Warmth", keyPath: \.warmth, isBeauty: false, range: -1...1)
+                        editorSlider("Vibrance", keyPath: \.vibrance, isBeauty: false, range: -1...1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button {
+                        camera.saveEditedPhoto()
+                    } label: {
+                        Label("Save edited copy", systemImage: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Reset adjustments") { camera.resetEditing() }
+                        .buttonStyle(.bordered)
+                }
+                .padding()
+            }
+            .navigationTitle("Photo Editor")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { camera.showEditor = false }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func editorSlider(
+        _ title: String,
+        keyPath: WritableKeyPath<BeautySettings, Double>,
+        isBeauty: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(Int(camera.beauty[keyPath: keyPath] * 100))%")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(
+                get: { camera.beauty[keyPath: keyPath] },
+                set: { value in camera.updateBeauty { $0[keyPath: keyPath] = value } }
+            ), in: 0...1)
+        }
+    }
+
+    private func editorSlider(
+        _ title: String,
+        keyPath: WritableKeyPath<PhotoAdjustments, Double>,
+        isBeauty: Bool,
+        range: ClosedRange<Double>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(String(format: "%.2f", camera.adjustments[keyPath: keyPath]))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(
+                get: { camera.adjustments[keyPath: keyPath] },
+                set: { value in camera.updateAdjustments { $0[keyPath: keyPath] = value } }
+            ), in: range)
+        }
     }
 }
