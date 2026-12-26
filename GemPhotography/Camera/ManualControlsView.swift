@@ -312,6 +312,7 @@ struct ManualControlsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            }
             .navigationTitle("Photography Studio")
             .navigationBarTitleDisplayMode(.inline)
         }
