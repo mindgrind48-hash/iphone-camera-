@@ -100,6 +100,80 @@ struct NativeProControlsView: View {
                     ))
                 }
 
+                Section("Photographic Styles & retouching") {
+                    Picker("Photo look", selection: Binding(
+                        get: { camera.photoEffects.look },
+                        set: {
+                            camera.photoEffects.look = $0
+                            camera.persistPreferences()
+                        }
+                    )) {
+                        ForEach(NativePhotoLook.allCases) { look in
+                            Text(look.rawValue).tag(look)
+                        }
+                    }
+
+                    effectSlider(
+                        title: "Soft Skin",
+                        value: Binding(
+                            get: { camera.photoEffects.skinSmoothing },
+                            set: {
+                                camera.photoEffects.skinSmoothing = $0
+                                camera.persistPreferences()
+                            }
+                        )
+                    )
+                    effectSlider(
+                        title: "Texture preservation",
+                        value: Binding(
+                            get: { camera.photoEffects.texturePreservation },
+                            set: {
+                                camera.photoEffects.texturePreservation = $0
+                                camera.persistPreferences()
+                            }
+                        )
+                    )
+                    effectSlider(
+                        title: "Blemish softening",
+                        value: Binding(
+                            get: { camera.photoEffects.blemishSoftening },
+                            set: {
+                                camera.photoEffects.blemishSoftening = $0
+                                camera.persistPreferences()
+                            }
+                        )
+                    )
+                    effectSlider(
+                        title: "Glow",
+                        value: Binding(
+                            get: { camera.photoEffects.glowIntensity },
+                            set: {
+                                camera.photoEffects.glowIntensity = $0
+                                camera.persistPreferences()
+                            }
+                        )
+                    )
+                    effectSlider(
+                        title: "Film grain",
+                        value: Binding(
+                            get: { camera.photoEffects.grainIntensity },
+                            set: {
+                                camera.photoEffects.grainIntensity = $0
+                                camera.persistPreferences()
+                            }
+                        )
+                    )
+
+                    Button("Reset photo effects", role: .destructive) {
+                        camera.photoEffects = NativePhotoEffects()
+                        camera.persistPreferences()
+                    }
+
+                    Text("Effects are processed after capture into a second photo; the untouched processed original is kept. These effects are independent recreations, not Apple's private Photographic Styles 3 engine. They do not affect the live viewfinder, Bayer RAW/ProRAW originals, Portrait depth captures or Live Photo motion.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Exposure") {
                     HStack {
                         Text("Lens aperture")
@@ -221,6 +295,20 @@ struct NativeProControlsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+
+    private func effectSlider(title: String, value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(Int((value.wrappedValue * 100).rounded()))%")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: 0...1)
+        }
+        .padding(.vertical, 3)
+    }
 
     private func controlSlider(
         title: String,
