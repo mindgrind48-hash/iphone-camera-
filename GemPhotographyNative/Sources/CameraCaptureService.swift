@@ -484,6 +484,12 @@ final class CameraCaptureService: NSObject, ObservableObject {
         if format.requiresRAW {
             livePhotoEnabled = false
             preferences.livePhotoEnabled = false
+            sessionQueue.async { [weak self] in
+                guard let self, self.photoOutput.isLivePhotoCaptureEnabled else { return }
+                self.session.beginConfiguration()
+                self.photoOutput.isLivePhotoCaptureEnabled = false
+                self.session.commitConfiguration()
+            }
         }
         persistPreferences()
     }
@@ -570,6 +576,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 let supported = self.photoOutput.isLivePhotoCaptureSupported
                 if supported {
                     self.photoOutput.isLivePhotoCaptureEnabled = true
+                    self.photoOutput.isLivePhotoAutoTrimmingEnabled = true
                 }
                 self.session.commitConfiguration()
                 DispatchQueue.main.async {
