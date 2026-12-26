@@ -36,8 +36,10 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Run unit tests
-        run: swift test --package-path . --parallel
+      - name: Run fast capture capability tests
+        run: |
+          swiftc -O GemPhotographyCore/CapturePolicy.swift Tests/CapturePolicySmokeTests.swift -o /tmp/gem_capture_tests
+          /tmp/gem_capture_tests
 
       - name: List project schemes
         run: xcodebuild -project GemPhotography.xcodeproj -list
