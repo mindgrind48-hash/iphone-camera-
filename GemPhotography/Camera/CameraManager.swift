@@ -442,7 +442,7 @@ final class CameraManager: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self, let device = self.currentDevice,
                   device.isWhiteBalanceModeSupported(.locked) else { return }
-            let values = AVCaptureWhiteBalanceTemperatureAndTintValues(
+            let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
                 temperature: Float(kelvin), tint: Float(tint)
             )
             var gains = device.deviceWhiteBalanceGains(for: values)
