@@ -35,6 +35,30 @@ enum PhotoLook: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 }
 
+enum PhotoAspectRatio: String, CaseIterable, Identifiable, Codable {
+    case original = "Original"
+    case square = "1:1"
+    case fourThree = "4:3"
+    case threeTwo = "3:2"
+    case sixteenNine = "16:9"
+    case fourFive = "4:5"
+    case nineSixteen = "9:16"
+
+    var id: String { rawValue }
+
+    var numericRatio: CGFloat? {
+        switch self {
+        case .original: return nil
+        case .square: return 1
+        case .fourThree: return 4.0 / 3.0
+        case .threeTwo: return 3.0 / 2.0
+        case .sixteenNine: return 16.0 / 9.0
+        case .fourFive: return 4.0 / 5.0
+        case .nineSixteen: return 9.0 / 16.0
+        }
+    }
+}
+
 struct PhotoAdjustments: Codable {
     var exposure: Double = 0
     var contrast: Double = 1
@@ -44,6 +68,7 @@ struct PhotoAdjustments: Codable {
     var sharpness: Double = 0.25
     var vignette: Double = 0
     var look: PhotoLook = .natural
+    var aspectRatio: PhotoAspectRatio = .original
     var customLUTName: String? = nil
     var customLUTDimension: Int? = nil
     var customLUTData: Data? = nil
