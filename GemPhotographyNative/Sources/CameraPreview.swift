@@ -111,9 +111,13 @@ struct NativeCameraPreview: UIViewRepresentable {
         }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
-            guard let previewLayer, let camera else { return }
-            let layerPoint = recognizer.location(in: previewLayer)
-            let devicePoint = previewLayer.captureDevicePointConverted(fromLayerPoint: layerPoint)
+            guard let previewLayer,
+                  let camera,
+                  let previewView = recognizer.view else { return }
+            // NativePreviewView uses AVCaptureVideoPreviewLayer as its backing layer,
+            // so the view's local point and the backing layer's local point align.
+            let viewPoint = recognizer.location(in: previewView)
+            let devicePoint = previewLayer.captureDevicePointConverted(fromLayerPoint: viewPoint)
             camera.focusAndExpose(at: devicePoint)
         }
 
