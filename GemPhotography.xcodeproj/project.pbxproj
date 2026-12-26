@@ -11,6 +11,8 @@
 		A10000000000000000000003 /* CameraManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* CameraManager.swift */; };
 		A10000000000000000000004 /* CameraScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* CameraScreen.swift */; };
 		A10000000000000000000005 /* ManualControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* ManualControlsView.swift */; };
+		A10000000000000000000006 /* CaptureModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* CaptureModels.swift */; };
+		A10000000000000000000007 /* PhotoProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* PhotoProcessor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,6 +23,8 @@
 		B10000000000000000000005 /* ManualControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualControlsView.swift; sourceTree = "<group>"; };
 		B10000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000000000000000000007 /* GemPhotography.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GemPhotography.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000008 /* CaptureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000009 /* PhotoProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoProcessor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -51,6 +55,8 @@
 				B10000000000000000000003 /* CameraManager.swift */,
 				B10000000000000000000004 /* CameraScreen.swift */,
 				B10000000000000000000005 /* ManualControlsView.swift */,
+				B10000000000000000000008 /* CaptureModels.swift */,
+				B10000000000000000000009 /* PhotoProcessor.swift */,
 			);
 		};
 		C10000000000000000000003 /* Products */ = {
@@ -114,6 +120,8 @@
 				A10000000000000000000003 /* CameraManager.swift in Sources */,
 				A10000000000000000000004 /* CameraScreen.swift in Sources */,
 				A10000000000000000000005 /* ManualControlsView.swift in Sources */,
+				A10000000000000000000006 /* CaptureModels.swift in Sources */,
+				A10000000000000000000007 /* PhotoProcessor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
