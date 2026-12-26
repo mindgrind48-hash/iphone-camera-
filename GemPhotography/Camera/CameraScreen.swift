@@ -170,14 +170,33 @@ struct CameraScreen: View {
             Text("LIVE")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.white.opacity(0.8))
-            HistogramView(values: camera.histogram)
-                .frame(height: 30)
-            if camera.highlightPercent > 1.0 {
+            if camera.rgbHistogramEnabled {
+                if camera.rgbHistogramAvailable {
+                    RGBHistogramView(
+                        red: camera.redHistogram,
+                        green: camera.greenHistogram,
+                        blue: camera.blueHistogram
+                    )
+                    .frame(height: 30)
+                } else {
+                    HistogramView(values: camera.histogram)
+                        .frame(height: 30)
+                        .opacity(0.45)
+                }
+            } else {
+                HistogramView(values: camera.histogram)
+                    .frame(height: 30)
+            }
+            if camera.rgbHistogramEnabled && !camera.rgbHistogramAvailable {
+                Text("RGB N/A")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.yellow)
+            } else if camera.highlightPercent > 1.0 {
                 Text("CLIP \(Int(camera.highlightPercent))%")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundStyle(.yellow)
-            } else {
-                Text("HIST")
+            } else if !camera.rgbHistogramEnabled {
+                Text("LUMA")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -363,6 +382,43 @@ private struct HistogramView: View {
             }
         }
         .accessibilityLabel("Live luminance histogram")
+    }
+}
+
+private struct RGBHistogramView: View {
+    let red: [Double]
+    let green: [Double]
+    let blue: [Double]
+
+    var body: some View {
+        Canvas { context, size in
+            let maximum = max(
+                (red + green + blue).max() ?? 0,
+                0.0001
+            )
+            let channels: [([Double], Color)] = [
+                (red, .red),
+                (green, .green),
+                (blue, .blue)
+            ]
+
+            for (values, color) in channels where !values.isEmpty {
+                var path = Path()
+                for (index, value) in values.enumerated() {
+                    let denominator = CGFloat(max(values.count - 1, 1))
+                    let x = CGFloat(index) / denominator * size.width
+                    let y = size.height - CGFloat(value / maximum) * size.height
+                    let point = CGPoint(x: x, y: y)
+                    if index == 0 {
+                        path.move(to: point)
+                    } else {
+                        path.addLine(to: point)
+                    }
+                }
+                context.stroke(path, with: .color(color.opacity(0.92)), lineWidth: 1.35)
+            }
+        }
+        .accessibilityLabel("Live red, green and blue colour histograms")
     }
 }
 

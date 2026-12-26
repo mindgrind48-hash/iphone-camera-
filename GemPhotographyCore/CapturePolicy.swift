@@ -56,6 +56,51 @@ public enum CapturePolicy {
         normalizedEffectStrength(value)
     }
 
+    /// Converts one sampled YCbCr pixel into display-domain RGB using its declared
+    /// matrix and range. Matrix names accept the common 601, 709 and 2020 labels.
+    /// Unknown matrix labels use the HD 709 default.
+    public static func yCbCrToRGB(
+        y: Double,
+        cb: Double,
+        cr: Double,
+        matrix: String,
+        isVideoRange: Bool
+    ) -> (red: Double, green: Double, blue: Double) {
+        let normalizedY = clamp(
+            isVideoRange ? (y - 16.0) / 219.0 : y / 255.0,
+            lower: 0,
+            upper: 1
+        )
+        let chromaScale = isVideoRange ? 224.0 : 255.0
+        let blueDifference = (cb - 128.0) / chromaScale
+        let redDifference = (cr - 128.0) / chromaScale
+
+        let label = matrix.lowercased()
+        let kr: Double
+        let kb: Double
+        if label.contains("2020") {
+            kr = 0.2627
+            kb = 0.0593
+        } else if label.contains("601") {
+            kr = 0.299
+            kb = 0.114
+        } else {
+            kr = 0.2126
+            kb = 0.0722
+        }
+
+        let red = normalizedY + 2 * (1 - kr) * redDifference
+        let blue = normalizedY + 2 * (1 - kb) * blueDifference
+        let kg = 1 - kr - kb
+        let green = (normalizedY - kr * red - kb * blue) / kg
+
+        return (
+            red: clamp(red, lower: 0, upper: 1),
+            green: clamp(green, lower: 0, upper: 1),
+            blue: clamp(blue, lower: 0, upper: 1)
+        )
+    }
+
     /// High texture-preservation values reduce the amount of smoothing applied.
     public static func effectiveSkinSmoothing(
         smoothing: Double,

@@ -112,6 +112,52 @@ final class CapturePolicyTests: XCTestCase {
         ))
     }
 
+    func testYCbCrConversionHandlesVideoAndFullRangeGray() {
+        let videoBlack = CapturePolicy.yCbCrToRGB(
+            y: 16, cb: 128, cr: 128, matrix: "ITU_R_709_2", isVideoRange: true
+        )
+        XCTAssertEqual(videoBlack.red, 0, accuracy: 0.000001)
+        XCTAssertEqual(videoBlack.green, 0, accuracy: 0.000001)
+        XCTAssertEqual(videoBlack.blue, 0, accuracy: 0.000001)
+
+        let videoWhite = CapturePolicy.yCbCrToRGB(
+            y: 235, cb: 128, cr: 128, matrix: "ITU_R_709_2", isVideoRange: true
+        )
+        XCTAssertEqual(videoWhite.red, 1, accuracy: 0.000001)
+        XCTAssertEqual(videoWhite.green, 1, accuracy: 0.000001)
+        XCTAssertEqual(videoWhite.blue, 1, accuracy: 0.000001)
+
+        let fullGray = CapturePolicy.yCbCrToRGB(
+            y: 127.5, cb: 128, cr: 128, matrix: "709", isVideoRange: false
+        )
+        XCTAssertEqual(fullGray.red, 0.5, accuracy: 0.000001)
+        XCTAssertEqual(fullGray.green, 0.5, accuracy: 0.000001)
+        XCTAssertEqual(fullGray.blue, 0.5, accuracy: 0.000001)
+    }
+
+    func testYCbCrConversionUsesTheSelectedMatrix() {
+        let y = 16 + 0.2126 * 219
+        let cb = 128 - (0.2126 / (2 * (1 - 0.0722))) * 224
+        let cr = 240.0
+        let red709 = CapturePolicy.yCbCrToRGB(
+            y: y, cb: cb, cr: cr, matrix: "ITU_R_709_2", isVideoRange: true
+        )
+        XCTAssertEqual(red709.red, 1, accuracy: 0.005)
+        XCTAssertEqual(red709.green, 0, accuracy: 0.005)
+        XCTAssertEqual(red709.blue, 0, accuracy: 0.005)
+
+        let red601 = CapturePolicy.yCbCrToRGB(
+            y: 16 + 0.299 * 219,
+            cb: 128 - (0.299 / (2 * (1 - 0.114))) * 224,
+            cr: 240,
+            matrix: "ITU_R_601_4",
+            isVideoRange: true
+        )
+        XCTAssertEqual(red601.red, 1, accuracy: 0.005)
+        XCTAssertEqual(red601.green, 0, accuracy: 0.005)
+        XCTAssertEqual(red601.blue, 0, accuracy: 0.005)
+    }
+
     func testPreviewAssistSettingsAreClamped() {
         XCTAssertEqual(CapturePolicy.previewZebraThreshold(0.2), 0.65)
         XCTAssertEqual(CapturePolicy.previewZebraThreshold(0.92), 0.92)

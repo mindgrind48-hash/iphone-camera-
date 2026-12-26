@@ -47,6 +47,10 @@ struct CapturePolicySmokeTests {
         check("Upper clamp works", CapturePolicy.clamp(5, lower: 0, upper: 1) == 1)
         check("Non-finite values are made safe", CapturePolicy.clamp(.infinity, lower: 0, upper: 1) == 0)
         check("Effect strength clamps to 0...1", CapturePolicy.normalizedEffectStrength(1.7) == 1)
+        let graySample = CapturePolicy.yCbCrToRGB(
+            y: 125.5, cb: 128, cr: 128, matrix: "ITU_R_709_2", isVideoRange: true
+        )
+        check("YCbCr video-range neutral sample converts to gray", abs(graySample.red - 0.5) < 0.000001 && abs(graySample.green - 0.5) < 0.000001 && abs(graySample.blue - 0.5) < 0.000001)
         check("Zebra threshold has a safe lower bound", CapturePolicy.previewZebraThreshold(0.1) == 0.65)
         check("Zebra threshold has a safe upper bound", CapturePolicy.previewZebraThreshold(1.2) == 0.995)
         check("Focus-peaking strength clamps to 0...1", CapturePolicy.previewAssistStrength(1.5) == 1)

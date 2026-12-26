@@ -82,7 +82,8 @@ struct ManualControlsView: View {
                         }
                     }
                     Toggle("Live histogram", isOn: $camera.histogramEnabled)
-                    Text("Formats and resolutions are listed only when the active camera reports support. RAW + HEIF saves a separate RAW original and processed image.")
+                    Toggle("RGB colour histogram", isOn: $camera.rgbHistogramEnabled)
+                    Text("RGB mode reconstructs colour from the active video output's supported YCbCr matrix/range or BGRA samples. If the active format does not provide colour samples, the display reports RGB N/A. RAW + HEIF saves a separate RAW original and processed image.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

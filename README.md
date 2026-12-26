@@ -50,7 +50,7 @@ This list is the **reference-device inventory**, not a claim that all these feat
 - Exposure compensation (EV) and auto-exposure lock.
 - Capture timer: 3 / 5 / 10 seconds.
 - Five-shot sequential burst capture.
-- Live luminance histogram and highlight-clipping percentage indicator.
+- Live luminance histogram and highlight-clipping percentage indicator, plus an RGB channel histogram when the active video output exposes supported YCbCr/BGRA colour samples.
 - Preview-only zebra highlight warning with adjustable threshold and edge-based focus-peaking assist; both overlays are excluded from saved photos.
 
 ### Photo formats and resolution
@@ -95,7 +95,7 @@ The current app is a feature-rich **development build**, not completion of every
 
 - **Production-grade semantic skin segmentation.** Current live masking uses Vision face landmarks, a face-contour polygon and protected eye/brow/lip regions. It is an approximation, not semantic skin recognition; hair, facial hair and skin/background edges can still be included or missed.
 - **Front-camera display/Retina-style flash.** The flash picker controls the rear LED only.
-- **RGB histograms and focus loupe.** The live histogram remains luminance-only. Zebra warnings and edge-based focus peaking are available as preview-only aids; peaking is not a sensor focus-plane map.
+- **Focus loupe.** Luminance and RGB histograms are available; RGB mode is built from supported video-output colour samples and reports unavailable formats rather than inventing channels. Zebra warnings and edge-based focus peaking are available as preview-only aids; peaking is not a sensor focus-plane map.
 - **Automatic HDR merge/fusion from bracket frames.** The current three-shot bracket saves separate originals; it does not merge them into an HDR image.
 - **A true HDR/SDR capture switch.** Public AVFoundation controls used here do not offer a switch that globally disables Apple's stock-camera Photonic Engine / Deep Fusion / Smart HDR pipeline. Bayer RAW is the least-processed capture path available when exposed; ProRAW remains partly processed; HEIF/JPEG use the system photo pipeline.
 - **Focus bracketing and focus stacking.**
