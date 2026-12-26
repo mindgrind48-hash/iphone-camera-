@@ -46,6 +46,16 @@ enum PhotoProcessor {
 
         image = apply(look: adjustments.look, to: image)
 
+        if let cubeData = adjustments.customLUTData,
+           let dimension = adjustments.customLUTDimension,
+           (2...64).contains(dimension) {
+            image = image.applyingFilter("CIColorCube", parameters: [
+                "inputCubeDimension": dimension,
+                "inputCubeData": cubeData,
+                "inputColorSpace": CGColorSpaceCreateDeviceRGB()
+            ]).cropped(to: extent)
+        }
+
         if adjustments.sharpness > 0.001 {
             image = image.applyingFilter("CISharpenLuminance", parameters: [
                 kCIInputSharpnessKey: max(0, min(1, adjustments.sharpness))
@@ -74,6 +84,72 @@ enum PhotoProcessor {
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
+    }
+
+    static func parseCubeLUT(_ data: Data) -> (dimension: Int, data: Data)? {
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        var dimension: Int?
+        var domainMin = SIMD3<Double>(0, 0, 0)
+        var domainMax = SIMD3<Double>(1, 1, 1)
+        var values: [SIMD3<Float>] = []
+
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.components(separatedBy: "#").first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !line.isEmpty else { continue }
+            let parts = line.split(whereSeparator: { $0.isWhitespace })
+            guard let first = parts.first else { continue }
+
+            switch first.uppercased() {
+            case "TITLE":
+                continue
+            case "LUT_3D_SIZE":
+                guard parts.count == 2, let size = Int(parts[1]), (2...64).contains(size) else {
+                    return nil
+                }
+                dimension = size
+            case "DOMAIN_MIN":
+                guard parts.count == 4,
+                      let x = Double(parts[1]), let y = Double(parts[2]), let z = Double(parts[3]) else {
+                    return nil
+                }
+                domainMin = SIMD3(x, y, z)
+            case "DOMAIN_MAX":
+                guard parts.count == 4,
+                      let x = Double(parts[1]), let y = Double(parts[2]), let z = Double(parts[3]) else {
+                    return nil
+                }
+                domainMax = SIMD3(x, y, z)
+            case "LUT_1D_SIZE":
+                return nil
+            default:
+                guard parts.count == 3,
+                      let red = Float(parts[0]), let green = Float(parts[1]), let blue = Float(parts[2]),
+                      red.isFinite, green.isFinite, blue.isFinite else {
+                    return nil
+                }
+                values.append(SIMD3(red, green, blue))
+            }
+        }
+
+        guard let dimension,
+              domainMin == SIMD3<Double>(0, 0, 0),
+              domainMax == SIMD3<Double>(1, 1, 1),
+              values.count == dimension * dimension * dimension else {
+            return nil
+        }
+
+        var rgba = [Float]()
+        rgba.reserveCapacity(values.count * 4)
+        // .cube ordering: red changes fastest, then green, then blue.
+        for value in values {
+            rgba.append(value.x)
+            rgba.append(value.y)
+            rgba.append(value.z)
+            rgba.append(1)
+        }
+        let cubeData = rgba.withUnsafeBufferPointer { Data(buffer: $0) }
+        return (dimension, cubeData)
     }
 
     private static func apply(look: PhotoLook, to image: CIImage) -> CIImage {
