@@ -1,0 +1,127 @@
+name: Native camera app build
+
+on:
+  push:
+    branches: [feat/gem-photography-native]
+    paths:
+      - 'GemPhotographyNative/**'
+      - 'GemPhotographyNative.xcodeproj/**'
+      - '.github/workflows/native-camera-build.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'GemPhotographyNative/**'
+      - 'GemPhotographyNative.xcodeproj/**'
+      - '.github/workflows/native-camera-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gem-photography-native-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Native Camera iPhone build
+    runs-on: macos-26-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Show Xcode
+        run: |
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Run native camera policy tests
+        run: swift test --package-path GemPhotographyNative
+
+      - name: List native app scheme
+        run: xcodebuild -project GemPhotographyNative.xcodeproj -list
+
+      - name: Build native-style app for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project GemPhotographyNative.xcodeproj -scheme GemPhotographyNative \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build-native \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee native-build.log | tail -n 120
+
+      - name: Validate native app bundle
+        run: |
+          set -euo pipefail
+          APP="build-native/Build/Products/Release-iphoneos/GemPhotographyNative.app"
+          PLIST="$APP/Info.plist"
+          test -d "$APP"
+          plutil -lint "$PLIST"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")
+          PACKAGE_TYPE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$PLIST")
+          test "$BUNDLE_ID" = "com.mindgrind48hash.gemphotographynative"
+          test "$PACKAGE_TYPE" = "APPL"
+          test -f "$APP/$EXECUTABLE"
+          echo "Validated $BUNDLE_ID / $EXECUTABLE / $PACKAGE_TYPE"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          rm -rf Payload GemPhotographyNative-unsigned.ipa
+          mkdir Payload
+          cp -R build-native/Build/Products/Release-iphoneos/GemPhotographyNative.app Payload/
+          zip -qr GemPhotographyNative-unsigned.ipa Payload
+          shasum -a 256 GemPhotographyNative-unsigned.ipa
+
+      - name: Validate IPA metadata
+        run: |
+          set -euo pipefail
+          unzip -p GemPhotographyNative-unsigned.ipa Payload/GemPhotographyNative.app/Info.plist > /tmp/native-info.plist
+          plutil -lint /tmp/native-info.plist
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /tmp/native-info.plist)
+          test "$BUNDLE_ID" = "com.mindgrind48hash.gemphotographynative"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: GemPhotographyNative-unsigned-ipa
+          path: GemPhotographyNative-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Export source and checksum
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess, zipfile
+          paths = [
+              x.decode("utf-8") for x in subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+              if x and x.decode("utf-8").startswith("GemPhotographyNative")
+          ]
+          records = []
+          with zipfile.ZipFile("GemPhotographyNative-source.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+              for name in paths:
+                  p = pathlib.Path(name)
+                  data = p.read_bytes()
+                  zf.writestr(name, data)
+                  records.append({"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+          pathlib.Path("GemPhotographyNative-MANIFEST.json").write_text(
+              json.dumps({"commit": subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(), "files": records}, indent=2) + "\n"
+          )
+          pathlib.Path("GemPhotographyNative-SHA256SUMS.txt").write_text(
+              "\n".join(hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest() + "  " + name for name in [
+                  "GemPhotographyNative-source.zip", "GemPhotographyNative-MANIFEST.json"
+              ]) + "\n"
+          )
+          PY
+
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: GemPhotographyNative-source
+          path: |
+            GemPhotographyNative-source.zip
+            GemPhotographyNative-MANIFEST.json
+            GemPhotographyNative-SHA256SUMS.txt
+          if-no-files-found: error
