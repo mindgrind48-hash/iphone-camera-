@@ -15,6 +15,7 @@ final class LivePreviewProcessor {
     private var beauty = BeautySettings()
     private var cachedFaceMask: CIImage?
     private var frameCount = 0
+    private let analysisContext = CIContext(options: [.cacheIntermediates: false])
 
     func update(adjustments: PhotoAdjustments, beauty: BeautySettings) {
         lock.lock()
@@ -38,7 +39,8 @@ final class LivePreviewProcessor {
         let wantsFaceMask = currentBeauty.skinSmoothing > 0.001 ||
             currentBeauty.blemishSoftening > 0.001 ||
             abs(currentAdjustments.skinTone) > 0.001 ||
-            currentAdjustments.skinRedness > 0.001
+            currentAdjustments.skinRedness > 0.001 ||
+            currentAdjustments.texture > 0.001
 
         if wantsFaceMask && shouldRefreshMask {
             // Vision needs facial geometry, not a full-resolution photo. Detect on a
@@ -48,7 +50,6 @@ final class LivePreviewProcessor {
             let analysisImage = analysisScale < 1
                 ? input.transformed(by: CGAffineTransform(scaleX: analysisScale, y: analysisScale))
                 : input
-            let analysisContext = CIContext(options: [.cacheIntermediates: false])
             let analysisCGImage = analysisContext.createCGImage(analysisImage, from: analysisImage.extent)
             let request = VNDetectFaceLandmarksRequest()
             let refreshedMask: CIImage?

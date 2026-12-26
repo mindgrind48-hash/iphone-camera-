@@ -44,9 +44,11 @@ enum PhotoProcessor {
         mask: CIImage
     ) -> CIImage {
         let extent = image.extent
-        let strength = max(0, min(1, settings.skinSmoothing))
-        let preservedTexture = max(0, min(1, settings.texturePreservation))
-        let effectiveStrength = strength * (1 - preservedTexture * 0.72)
+        let preservedTexture = CapturePolicy.normalizedEffectStrength(settings.texturePreservation)
+        let effectiveStrength = CapturePolicy.effectiveSkinSmoothing(
+            smoothing: settings.skinSmoothing,
+            texturePreservation: preservedTexture
+        )
         guard effectiveStrength > 0.001 || settings.blemishSoftening > 0.001 else { return image }
 
         let softened = image.applyingFilter("CIGaussianBlur", parameters: [
@@ -147,7 +149,7 @@ enum PhotoProcessor {
         let lookImage = apply(look: adjustments.look, to: image)
         let lookAmount = max(0, min(1, adjustments.lookIntensity))
         if lookAmount < 0.999 {
-            let mask = CIImage(color: CIColor(gray: lookAmount)).cropped(to: extent)
+            let mask = CIImage(color: CIColor(red: lookAmount, green: lookAmount, blue: lookAmount, alpha: 1)).cropped(to: extent)
             image = lookImage.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: image,
                 kCIInputMaskImageKey: mask
@@ -166,7 +168,7 @@ enum PhotoProcessor {
                 "inputColorSpace": CGColorSpaceCreateDeviceRGB()
             ]).cropped(to: extent)
             let amount = max(0, min(1, adjustments.customLUTIntensity))
-            let mask = CIImage(color: CIColor(gray: amount)).cropped(to: extent)
+            let mask = CIImage(color: CIColor(red: amount, green: amount, blue: amount, alpha: 1)).cropped(to: extent)
             image = transformed.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: image,
                 kCIInputMaskImageKey: mask
@@ -174,10 +176,19 @@ enum PhotoProcessor {
         }
 
         if adjustments.texture > 0.001 {
-            image = image.applyingFilter("CIUnsharpMask", parameters: [
+            let detailed = image.applyingFilter("CIUnsharpMask", parameters: [
                 kCIInputRadiusKey: 1.15,
-                kCIInputIntensityKey: max(0, min(1, adjustments.texture)) * 1.35
+                kCIInputIntensityKey: CapturePolicy.normalizedEffectStrength(adjustments.texture) * 1.35
             ]).cropped(to: extent)
+            if let skinMask {
+                image = detailed.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: image,
+                    kCIInputMaskImageKey: skinMask
+                ]).cropped(to: extent)
+            } else {
+                // Detection fallback: retain a restrained global detail adjustment.
+                image = detailed
+            }
         }
 
         if adjustments.sharpness > 0.001 {
@@ -191,7 +202,9 @@ enum PhotoProcessor {
                 kCIInputRadiusKey: max(2, min(40, extent.width * 0.012)),
                 kCIInputIntensityKey: max(0, min(1, adjustments.glow)) * 0.65
             ]).cropped(to: extent)
-            let mask = CIImage(color: CIColor(gray: max(0, min(1, adjustments.glow)))).cropped(to: extent)
+            let glowAmount = CapturePolicy.normalizedEffectStrength(adjustments.glow)
+            let glowColor = CIColor(red: glowAmount, green: glowAmount, blue: glowAmount, alpha: 1)
+            let mask = CIImage(color: glowColor).cropped(to: extent)
             image = bloom.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: image,
                 kCIInputMaskImageKey: mask
@@ -257,7 +270,8 @@ enum PhotoProcessor {
         let faceMask = (beauty.skinSmoothing > 0.001 ||
                         beauty.blemishSoftening > 0.001 ||
                         abs(adjustments.skinTone) > 0.001 ||
-                        adjustments.skinRedness > 0.001)
+                        adjustments.skinRedness > 0.001 ||
+                        adjustments.texture > 0.001)
             ? detectFaceSkinMask(in: image) : nil
         if let faceMask,
            (beauty.skinSmoothing > 0.001 || beauty.blemishSoftening > 0.001) {
