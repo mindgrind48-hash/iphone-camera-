@@ -11,6 +11,7 @@ import Vision
 /// One-frame, latest-value preview processor. It never builds an unbounded frame queue.
 final class LivePreviewProcessor {
     private let lock = NSLock()
+    private var previewConsumerCount = 0
     private var latestImage: CIImage?
     private var adjustments = PhotoAdjustments()
     private var beauty = BeautySettings()
@@ -19,6 +20,18 @@ final class LivePreviewProcessor {
     private var faceMaskGeneration = 0
     private var faceMaskNeedsRefresh = true
     private let analysisContext = CIContext(options: [.cacheIntermediates: false])
+
+    func registerPreviewConsumer() {
+        lock.lock()
+        previewConsumerCount += 1
+        lock.unlock()
+    }
+
+    func unregisterPreviewConsumer() {
+        lock.lock()
+        previewConsumerCount = max(0, previewConsumerCount - 1)
+        lock.unlock()
+    }
 
     private static func requiresFaceMask(
         adjustments: PhotoAdjustments,
@@ -65,6 +78,11 @@ final class LivePreviewProcessor {
     }
 
     func process(pixelBuffer: CVPixelBuffer) {
+        lock.lock()
+        let hasVisibleConsumer = previewConsumerCount > 0
+        lock.unlock()
+        guard hasVisibleConsumer else { return }
+
         let input = CIImage(cvPixelBuffer: pixelBuffer)
         guard !input.extent.isEmpty else { return }
 
@@ -219,6 +237,7 @@ struct CameraPreview: UIViewRepresentable {
                 metalLayer.isOpaque = false
             }
             if context.coordinator.attach(device: metalDevice) {
+                context.coordinator.registerPreviewConsumer()
                 view.addSubview(metalView)
                 NSLayoutConstraint.activate([
                     metalView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -246,12 +265,19 @@ struct CameraPreview: UIViewRepresentable {
             uiView.previewLayer.session = session
         }
         configurePreviewConnection(uiView.previewLayer.connection)
-        context.coordinator.processor = processor
+        context.coordinator.updateProcessor(processor)
         context.coordinator.onFocus = onFocus
         context.coordinator.onRenderedFPS = onRenderedFPS
         if uiView.subviews.isEmpty {
             uiView.previewLayer.opacity = 1
         }
+    }
+
+    static func dismantleUIView(
+        _ uiView: PreviewContainerView,
+        coordinator: Coordinator
+    ) {
+        coordinator.unregisterPreviewConsumer()
     }
 
     private func configurePreviewConnection(_ connection: AVCaptureConnection?) {
@@ -271,6 +297,8 @@ struct CameraPreview: UIViewRepresentable {
         var onRenderedFPS: (Double) -> Void
         private var ciContext: CIContext?
         private var commandQueue: MTLCommandQueue?
+        private var hasMetalRenderer = false
+        private var hasRegisteredPreviewConsumer = false
         private var renderedFrames = 0
         private var fpsWindowStart = Date.timeIntervalSinceReferenceDate
         private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
@@ -288,12 +316,34 @@ struct CameraPreview: UIViewRepresentable {
         @discardableResult
         func attach(device: MTLDevice) -> Bool {
             guard let queue = device.makeCommandQueue() else { return false }
-            ciContext = CIContext(mtlDevice: device, options: [
+            let context = CIContext(mtlDevice: device, options: [
                 .cacheIntermediates: false,
                 .workingColorSpace: colorSpace
             ])
+            guard context != nil else { return false }
+            ciContext = context
             commandQueue = queue
-            return ciContext != nil
+            hasMetalRenderer = true
+            return true
+        }
+
+        func registerPreviewConsumer() {
+            guard hasMetalRenderer, !hasRegisteredPreviewConsumer else { return }
+            processor.registerPreviewConsumer()
+            hasRegisteredPreviewConsumer = true
+        }
+
+        func unregisterPreviewConsumer() {
+            guard hasRegisteredPreviewConsumer else { return }
+            processor.unregisterPreviewConsumer()
+            hasRegisteredPreviewConsumer = false
+        }
+
+        func updateProcessor(_ newProcessor: LivePreviewProcessor) {
+            guard processor !== newProcessor else { return }
+            unregisterPreviewConsumer()
+            processor = newProcessor
+            registerPreviewConsumer()
         }
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}

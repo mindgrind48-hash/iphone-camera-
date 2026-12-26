@@ -14,7 +14,7 @@ struct ManualControlsView: View {
                     session: camera.session,
                     processor: camera.livePreviewProcessor,
                     isFrontCamera: camera.isFrontCamera,
-                    onRenderedFPS: { _ in }
+                    onRenderedFPS: { camera.recordPreviewRenderFPS($0) }
                 ) { point in
                     camera.focus(at: point)
                 }

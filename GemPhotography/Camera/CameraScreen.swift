@@ -11,22 +11,24 @@ struct CameraScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            CameraPreview(
-                session: camera.session,
-                processor: camera.livePreviewProcessor,
-                isFrontCamera: camera.isFrontCamera,
-                onRenderedFPS: { camera.recordPreviewRenderFPS($0) }
-            ) { devicePoint in
-                camera.focus(at: devicePoint)
+            if !showManualControls && !camera.showEditor && !showPhotoLibrary {
+                CameraPreview(
+                    session: camera.session,
+                    processor: camera.livePreviewProcessor,
+                    isFrontCamera: camera.isFrontCamera,
+                    onRenderedFPS: { camera.recordPreviewRenderFPS($0) }
+                ) { devicePoint in
+                    camera.focus(at: devicePoint)
+                }
+                .ignoresSafeArea()
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .onChanged { value in
+                            camera.setZoom(zoomAtGestureStart * value.magnification)
+                        }
+                        .onEnded { _ in zoomAtGestureStart = camera.zoomFactor }
+                )
             }
-            .ignoresSafeArea()
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .onChanged { value in
-                        camera.setZoom(zoomAtGestureStart * value.magnification)
-                    }
-                    .onEnded { _ in zoomAtGestureStart = camera.zoomFactor }
-            )
 
             if camera.gridEnabled {
                 ViewfinderGrid()
