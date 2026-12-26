@@ -183,7 +183,7 @@ struct PhotoEditorView: View {
                             .font(.headline)
                         Picker("Film look", selection: Binding(
                             get: { camera.adjustments.look },
-                            set: { camera.updateAdjustments { $0.look = $1 } }
+                            set: { value in camera.updateAdjustments { $0.look = value } }
                         )) {
                             ForEach(PhotoLook.allCases) { look in Text(look.rawValue).tag(look) }
                         }
