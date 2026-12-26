@@ -148,9 +148,11 @@ struct CameraScreen: View {
                 Text(camera.captureMode == .video ? "4K · \(camera.videoFrameRate) FPS" : "\(camera.selectedMegapixels) MP")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
-                Text(camera.photoFormat.rawValue)
-                    .font(.system(size: 9, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.7))
+                if camera.captureMode != .video {
+                    Text(camera.photoFormat.rawValue)
+                        .font(.system(size: 9, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 6)

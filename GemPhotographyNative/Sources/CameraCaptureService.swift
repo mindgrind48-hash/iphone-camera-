@@ -302,6 +302,9 @@ final class CameraCaptureService: NSObject, ObservableObject {
             self.manualFocusEnabled = device.focusMode == .locked
             self.focusPosition = Double(device.lensPosition)
             self.apertureLabel = String(format: "ƒ/%.2f", Double(device.lensAperture))
+            if self.captureMode == .video {
+                self.setVideoFrameRate(self.videoFrameRate)
+            }
             if !self.availablePhotoFormats.contains(self.photoFormat) {
                 self.photoFormat = self.availablePhotoFormats.first ?? .jpeg
             }
@@ -417,6 +420,8 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 device.unlockForConfiguration()
                 DispatchQueue.main.async {
                     self.videoFrameRate = fps
+                    self.preferences.videoFrameRate = fps
+                    self.persistPreferences()
                     self.statusMessage = "Video set to \(fps) FPS"
                 }
             } catch {
@@ -1094,6 +1099,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         mirrorFrontPhotos = saved.mirrorFrontPhotos
         captureMode = NativeCaptureMode(rawValue: saved.selectedMode) ?? .photo
         selectedMegapixels = saved.selectedMegapixels
+        videoFrameRate = saved.videoFrameRate ?? 30
     }
 
     func persistPreferences() {
@@ -1108,6 +1114,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         preferences.mirrorFrontPhotos = mirrorFrontPhotos
         preferences.selectedMode = captureMode.rawValue
         preferences.selectedMegapixels = selectedMegapixels
+        preferences.videoFrameRate = videoFrameRate
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         UserDefaults.standard.set(data, forKey: "GemPhotographyNative.preferences")
     }
@@ -1124,7 +1131,9 @@ final class CameraCaptureService: NSObject, ObservableObject {
         histogramEnabled = false
         mirrorFrontPhotos = false
         captureMode = .photo
+        videoFrameRate = 30
         persistPreferences()
+        setCaptureMode(.photo)
         if let maximum = availableMegapixels.last {
             setMegapixels(maximum)
         }

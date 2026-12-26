@@ -80,4 +80,5 @@ struct NativeCameraPreferences: Codable {
     var mirrorFrontPhotos = false
     var selectedMode = NativeCaptureMode.photo.rawValue
     var selectedMegapixels = 24
+    var videoFrameRate: Int? = nil
 }
