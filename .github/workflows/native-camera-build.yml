@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gem-photography-native-\${{ github.ref }}
+  group: gem-photography-native-camera
   cancel-in-progress: true
 
 jobs:
