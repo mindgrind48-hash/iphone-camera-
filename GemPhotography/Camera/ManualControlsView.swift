@@ -185,6 +185,7 @@ struct ManualControlsView: View {
                     valueSlider("Vibrance", value: adjustmentBinding(\.vibrance), range: -1...1, suffix: "")
                     valueSlider("Sharpness", value: adjustmentBinding(\.sharpness), range: 0...1, suffix: "")
                     valueSlider("Vignette", value: adjustmentBinding(\.vignette), range: 0...1.2, suffix: "")
+                    valueSlider("Film grain", value: adjustmentBinding(\.grainAmount), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                 }
 
                 Section("Beauty retouch") {
@@ -324,6 +325,7 @@ struct PhotoEditorView: View {
                         editorSlider("Saturation", keyPath: \.saturation, isBeauty: false, range: 0...1.8)
                         editorSlider("Warmth", keyPath: \.warmth, isBeauty: false, range: -1...1)
                         editorSlider("Vibrance", keyPath: \.vibrance, isBeauty: false, range: -1...1)
+                        editorSlider("Film grain", keyPath: \.grainAmount, isBeauty: false, range: 0...1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
