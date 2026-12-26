@@ -14,7 +14,8 @@ enum PhotoProcessor {
         data: Data,
         adjustments: PhotoAdjustments,
         beauty: BeautySettings,
-        preferHEIF: Bool
+        preferHEIF: Bool,
+        outputMegapixels: Int? = nil
     ) -> Data? {
         guard var image = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
             return nil
@@ -108,7 +109,16 @@ enum PhotoProcessor {
             ])
         }
 
-        guard let cgImage = context.createCGImage(image.cropped(to: extent), from: extent) else {
+        if let outputMegapixels, outputMegapixels > 0 {
+            let sourcePixels = extent.width * extent.height
+            let targetPixels = Double(outputMegapixels) * 1_000_000
+            if sourcePixels > 0, targetPixels < sourcePixels {
+                let scale = sqrt(targetPixels / sourcePixels)
+                image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            }
+        }
+        let renderExtent = image.extent.integral
+        guard let cgImage = context.createCGImage(image.cropped(to: renderExtent), from: renderExtent) else {
             return nil
         }
         let output = NSMutableData()

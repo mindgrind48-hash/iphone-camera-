@@ -124,6 +124,13 @@ struct ManualControlsView: View {
                     .disabled(!camera.manualExposureEnabled)
                 }
 
+                Section("Framing") {
+                    valueSlider("Zoom", value: Binding(
+                        get: { Double(camera.zoomFactor) },
+                        set: { camera.setZoom(CGFloat($0)) }
+                    ), range: 1...Double(max(camera.currentMaximumZoom, 1)), suffix: "×", format: { String(format: "%.1f", $0) })
+                }
+
                 Section("Focus") {
                     Toggle("Automatic focus", isOn: Binding(
                         get: { !camera.manualFocusEnabled },
