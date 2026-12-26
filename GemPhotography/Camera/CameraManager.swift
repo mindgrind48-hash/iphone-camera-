@@ -560,6 +560,24 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
+    func importCubeLUT(data: Data, name: String) {
+        guard let cube = PhotoProcessor.parseCubeLUT(data) else {
+            statusMessage = "This .cube file is invalid or uses an unsupported 1D/non-standard domain."
+            return
+        }
+        adjustments.customLUTData = cube.data
+        adjustments.customLUTDimension = cube.dimension
+        adjustments.customLUTName = name
+        statusMessage = "Imported LUT: \(name)"
+    }
+
+    func removeCubeLUT() {
+        adjustments.customLUTData = nil
+        adjustments.customLUTDimension = nil
+        adjustments.customLUTName = nil
+        statusMessage = "Custom LUT removed."
+    }
+
     func savePreset(named name: String) {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else {
