@@ -87,6 +87,8 @@ final class CameraManager: NSObject, ObservableObject {
     private var analysisFrameCount = 0
     private var selectedDimensions: CMVideoDimensions?
     private var latestProcessedData: Data?
+    private var burstCaptureActive = false
+    private var burstShotsRemaining = 0
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -721,6 +723,15 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
+    func captureBurst(count: Int = 5) {
+        guard isCameraReady, !isCapturing else { return }
+        let safeCount = min(max(count, 2), 5)
+        burstCaptureActive = true
+        burstShotsRemaining = safeCount - 1
+        statusMessage = "Starting \(safeCount)-shot burst…"
+        capturePhoto()
+    }
+
     func capturePhoto(after delay: TimeInterval = 0) {
         guard isCameraReady, !isCapturing else { return }
         if delay > 0 {
@@ -840,6 +851,8 @@ final class CameraManager: NSObject, ObservableObject {
         if let error = bundle.error {
             DispatchQueue.main.async {
                 self.isCapturing = false
+                self.burstCaptureActive = false
+                self.burstShotsRemaining = 0
                 self.statusMessage = error.localizedDescription
                 self.photoDelegate = nil
             }
@@ -849,6 +862,8 @@ final class CameraManager: NSObject, ObservableObject {
         guard let source = bundle.processedData ?? bundle.rawData, !source.isEmpty else {
             DispatchQueue.main.async {
                 self.isCapturing = false
+                self.burstCaptureActive = false
+                self.burstShotsRemaining = 0
                 self.statusMessage = CameraManagerError.captureFailed.localizedDescription
                 self.photoDelegate = nil
             }
@@ -875,9 +890,20 @@ final class CameraManager: NSObject, ObservableObject {
                 if let displayData = edited ?? processed ?? bundle.rawData {
                     self.latestPhoto = UIImage(data: displayData)
                 }
-                self.statusMessage = success ? message : "Capture made, but saving failed: \(message)"
                 self.photoDelegate = nil
-                self.showEditor = processed != nil || bundle.rawData != nil
+                let shouldContinueBurst = self.burstCaptureActive && self.burstShotsRemaining > 0
+                self.showEditor = !shouldContinueBurst && (processed != nil || bundle.rawData != nil)
+                if shouldContinueBurst {
+                    self.burstShotsRemaining -= 1
+                    self.statusMessage = "Burst capture — \(self.burstShotsRemaining) frame(s) remaining"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        self.capturePhoto()
+                    }
+                } else {
+                    self.burstCaptureActive = false
+                    self.burstShotsRemaining = 0
+                    self.statusMessage = success ? message : "Capture made, but saving failed: \(message)"
+                }
             }
         }
     }
