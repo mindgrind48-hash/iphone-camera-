@@ -15,6 +15,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
     @Published private(set) var isFrontCamera = false
     @Published private(set) var availablePhotoFormats: [NativePhotoFormat] = [.heif, .jpeg]
     @Published private(set) var availableMegapixels: [Int] = [12, 24, 48]
+    @Published private(set) var availableVideoFrameRates: [Int] = [30]
     @Published private(set) var zoomStops: [Double] = [1]
     @Published private(set) var maximumZoom: Double = 1
     @Published private(set) var minimumZoom: Double = 1
@@ -183,6 +184,12 @@ final class CameraCaptureService: NSObject, ObservableObject {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
             addAudioInputIfNeeded()
         }
+        if photoOutput.isLivePhotoCaptureSupported,
+           preferences.livePhotoEnabled,
+           audioInput != nil {
+            photoOutput.isLivePhotoCaptureEnabled = true
+            photoOutput.isLivePhotoAutoTrimmingEnabled = true
+        }
 
         session.commitConfiguration()
         didConfigureSession = true
@@ -225,15 +232,37 @@ final class CameraCaptureService: NSObject, ObservableObject {
             formats.append(.appleProRAW)
         }
 
+        let codecs = Set(photoOutput.availablePhotoCodecTypes)
+        var formats: [NativePhotoFormat] = []
+        if codecs.contains(.hevc) { formats.append(.heif) }
+        if codecs.contains(.jpeg) { formats.append(.jpeg) }
+        let hasBayer = rawTypes.contains(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) })
+        let hasProRAW = photoOutput.isAppleProRAWSupported &&
+            rawTypes.contains(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
+        if hasBayer {
+            formats.append(.bayerRAW)
+            if codecs.contains(.hevc) { formats.append(.rawPlusHEIF) }
+        }
+        if hasProRAW { formats.append(.appleProRAW) }
+        if formats.isEmpty { formats = [.jpeg] }
+
         let dimensions = device.activeFormat.supportedMaxPhotoDimensions
         let megapixels = Array(Set(dimensions.map {
             NativeCameraPolicy.megapixels(width: Int($0.width), height: Int($0.height))
         })).filter { $0 > 0 }.sorted()
+        let videoFrameRates = Array(Set(device.activeFormat.videoSupportedFrameRateRanges.flatMap {
+            NativeCameraPolicy.videoFrameRateOptions(
+                minimum: $0.minFrameRate,
+                maximum: $0.maxFrameRate
+            )
+        })).sorted()
         let minimumZoom = Double(device.minAvailableVideoZoomFactor)
         let maximumZoom = Double(device.maxAvailableVideoZoomFactor)
         let stops = NativeCameraPolicy.zoomStops(minimum: minimumZoom, maximum: maximumZoom)
         let flashAvailable = device.hasFlash && !photoOutput.supportedFlashModes.isEmpty
         let liveAvailable = photoOutput.isLivePhotoCaptureSupported
+        let liveEnabled = photoOutput.isLivePhotoCaptureEnabled
+        let hasAudioInput = audioInput != nil
         let portraitAvailable = photoOutput.isDepthDataDeliverySupported ||
             photoOutput.isPortraitEffectsMatteDeliverySupported
 
@@ -242,12 +271,18 @@ final class CameraCaptureService: NSObject, ObservableObject {
             self.isFrontCamera = device.position == .front
             self.availablePhotoFormats = formats
             self.availableMegapixels = megapixels.isEmpty ? [12] : megapixels
+            self.availableVideoFrameRates = videoFrameRates.isEmpty ? [30] : videoFrameRates
+            if !self.availableVideoFrameRates.contains(self.videoFrameRate) {
+                self.videoFrameRate = self.availableVideoFrameRates.contains(30)
+                    ? 30 : (self.availableVideoFrameRates.last ?? 30)
+            }
             self.minimumZoom = minimumZoom
             self.maximumZoom = maximumZoom
             self.zoomStops = stops
             self.zoomFactor = Double(device.videoZoomFactor)
             self.isFlashAvailable = flashAvailable
-            self.isLivePhotoAvailable = liveAvailable && self.audioInput != nil
+            self.isLivePhotoAvailable = liveAvailable
+            self.livePhotoEnabled = liveEnabled && hasAudioInput
             self.isPortraitDepthAvailable = portraitAvailable
             self.minimumExposureBias = Double(device.minExposureTargetBias)
             self.maximumExposureBias = Double(device.maxExposureTargetBias)
@@ -264,11 +299,15 @@ final class CameraCaptureService: NSObject, ObservableObject {
             self.focusPosition = Double(device.lensPosition)
             self.apertureLabel = String(format: "ƒ/%.2f", Double(device.lensAperture))
             if !self.availablePhotoFormats.contains(self.photoFormat) {
-                self.photoFormat = .heif
+                self.photoFormat = self.availablePhotoFormats.first ?? .jpeg
             }
             if !self.availableMegapixels.contains(self.selectedMegapixels) {
                 self.selectedMegapixels = self.availableMegapixels.last ?? 12
             }
+            let preferredMegapixels = self.availableMegapixels.contains(self.preferences.selectedMegapixels)
+                ? self.preferences.selectedMegapixels
+                : self.selectedMegapixels
+            self.setMegapixels(preferredMegapixels)
         }
     }
 
@@ -294,11 +333,13 @@ final class CameraCaptureService: NSObject, ObservableObject {
             self.currentInput = newInput
             self.currentDevice = newDevice
             self.configurePhotoDimensions(for: newDevice)
+            self.photoOutput.isLivePhotoCaptureEnabled = false
             self.session.commitConfiguration()
 
-            self.livePhotoEnabled = false
+            self.preferences.livePhotoEnabled = false
             DispatchQueue.main.async {
                 self.livePhotoEnabled = false
+                self.persistPreferences()
                 self.publishCapabilities(for: newDevice)
                 self.statusMessage = newPosition == .front ? "Front camera" : "Rear camera"
             }
@@ -320,10 +361,42 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 self.session.sessionPreset = .high
             }
             self.session.commitConfiguration()
+            if let device = self.currentDevice {
+                self.publishCapabilities(for: device)
+            }
             DispatchQueue.main.async {
                 self.captureMode = mode
                 self.persistPreferences()
                 self.statusMessage = mode == .portrait ? "Portrait mode" : mode == .video ? "Video mode" : "Photo mode"
+            }
+        }
+    }
+
+    func setVideoFrameRate(_ fps: Int) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice,
+                  self.availableVideoFrameRates.contains(fps),
+                  device.activeFormat.videoSupportedFrameRateRanges.contains(where: {
+                      Double(fps) >= $0.minFrameRate - 0.25 &&
+                      Double(fps) <= $0.maxFrameRate + 0.25
+                  }) else {
+                DispatchQueue.main.async {
+                    self?.statusMessage = "That frame rate is not supported by the active camera format."
+                }
+                return
+            }
+            do {
+                try device.lockForConfiguration()
+                let duration = CMTime(value: 1, timescale: CMTimeScale(fps))
+                device.activeVideoMinFrameDuration = duration
+                device.activeVideoMaxFrameDuration = duration
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.videoFrameRate = fps
+                    self.statusMessage = "Video set to \(fps) FPS"
+                }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
             }
         }
     }
@@ -488,7 +561,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 }
                 self.session.commitConfiguration()
                 DispatchQueue.main.async {
-                    self.isLivePhotoAvailable = supported && self.audioInput != nil
+                    self.isLivePhotoAvailable = supported
                     self.livePhotoEnabled = supported && self.audioInput != nil
                     self.preferences.livePhotoEnabled = self.livePhotoEnabled
                     self.persistPreferences()
@@ -738,6 +811,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
     }
 
     private func makePhotoSettings() -> AVCapturePhotoSettings? {
+        guard availablePhotoFormats.contains(photoFormat) else { return nil }
         let codec: AVVideoCodecType = photoFormat == .jpeg ? .jpeg : .hevc
         let processedFormat: [String: Any] = [AVVideoCodecKey: codec]
         let rawTypes = photoOutput.availableRawPhotoPixelFormatTypes
@@ -811,12 +885,18 @@ final class CameraCaptureService: NSObject, ObservableObject {
         }
 
         let outputData: Data
-        if let processed = result.processedData,
-           let cropped = NativePhotoProcessor.crop(
-                data: processed,
-                aspect: photoAspect,
-                preferHEIF: photoFormat != .jpeg
-           ) {
+        // Keep the original processed portrait resource intact: re-encoding it as
+        // a flat image can discard its embedded depth and Portrait Effects Matte.
+        // A Live Photo's paired-video metadata is also preserved by leaving its
+        // source still resource untouched.
+        if captureMode == .portrait || result.livePhotoMovieURL != nil {
+            outputData = result.processedData ?? primaryData
+        } else if let processed = result.processedData,
+                  let cropped = NativePhotoProcessor.crop(
+                    data: processed,
+                    aspect: photoAspect,
+                    preferHEIF: photoFormat != .jpeg
+                  ) {
             outputData = cropped
         } else {
             outputData = primaryData
@@ -891,16 +971,29 @@ final class CameraCaptureService: NSObject, ObservableObject {
                 self.movieOutput.stopRecording()
                 return
             }
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("GemVideo-\(UUID().uuidString).mov")
-            if let connection = self.movieOutput.connection(with: .video),
-               connection.isVideoStabilizationSupported {
-                connection.preferredVideoStabilizationMode = .standard
-            }
-            self.movieOutput.startRecording(to: url, recordingDelegate: self)
-            DispatchQueue.main.async {
-                self.isRecording = true
-                self.statusMessage = "Recording"
+
+            AVCaptureDevice.requestAccess(for: .audio) { granted in
+                self.sessionQueue.async {
+                    guard self.session.isRunning, !self.movieOutput.isRecording else { return }
+                    if granted && self.audioInput == nil {
+                        self.session.beginConfiguration()
+                        self.addAudioInputIfNeeded()
+                        self.session.commitConfiguration()
+                    }
+
+                    let url = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("GemVideo-\(UUID().uuidString).mov")
+                    if let connection = self.movieOutput.connection(with: .video),
+                       connection.isVideoStabilizationSupported {
+                        connection.preferredVideoStabilizationMode = .standard
+                    }
+                    self.movieOutput.startRecording(to: url, recordingDelegate: self)
+                    let hasAudio = granted && self.audioInput != nil
+                    DispatchQueue.main.async {
+                        self.isRecording = true
+                        self.statusMessage = hasAudio ? "Recording with audio" : "Recording without microphone audio"
+                    }
+                }
             }
         }
     }

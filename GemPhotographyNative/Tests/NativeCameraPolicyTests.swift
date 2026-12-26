@@ -26,8 +26,24 @@ final class NativeCameraPolicyTests: XCTestCase {
 
     func testMegapixelCalculation() {
         XCTAssertEqual(NativeCameraPolicy.megapixels(width: 4032, height: 3024), 12)
-        XCTAssertEqual(NativeCameraPolicy.megapixels(width: 8064, height: 6048), 49)
+        XCTAssertEqual(NativeCameraPolicy.megapixels(width: 8064, height: 6048), 48)
         XCTAssertEqual(NativeCameraPolicy.megapixels(width: 0, height: 100), 0)
+    }
+
+    func testVideoFrameRatesAreRestrictedToSupportedRanges() {
+        XCTAssertEqual(
+            NativeCameraPolicy.videoFrameRateOptions(minimum: 24, maximum: 60),
+            [24, 25, 30, 48, 50, 60]
+        )
+        XCTAssertEqual(
+            NativeCameraPolicy.videoFrameRateOptions(minimum: 30, maximum: 120),
+            [30, 48, 50, 60, 120]
+        )
+        XCTAssertEqual(
+            NativeCameraPolicy.videoFrameRateOptions(minimum: 121, maximum: 240),
+            [240]
+        )
+        XCTAssertEqual(NativeCameraPolicy.videoFrameRateOptions(minimum: 0, maximum: 0), [])
     }
 
     func testAspectCropKeepsRequestedAspectRatio() {

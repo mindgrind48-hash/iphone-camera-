@@ -34,6 +34,17 @@ struct NativeProControlsView: View {
                         }
                     }
 
+                    if camera.captureMode == .video {
+                        Picker("Video frame rate", selection: Binding(
+                            get: { camera.videoFrameRate },
+                            set: { camera.setVideoFrameRate($0) }
+                        )) {
+                            ForEach(camera.availableVideoFrameRates, id: \.self) { fps in
+                                Text("\(fps) FPS").tag(fps)
+                            }
+                        }
+                    }
+
                     Toggle("Live Photo", isOn: Binding(
                         get: { camera.livePhotoEnabled },
                         set: { camera.setLivePhotoEnabled($0) }

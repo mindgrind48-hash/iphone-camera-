@@ -20,7 +20,17 @@ public enum NativeCameraPolicy {
 
     public static func megapixels(width: Int, height: Int) -> Int {
         guard width > 0, height > 0 else { return 0 }
-        return Int((Double(width) * Double(height) / 1_000_000).rounded())
+        // Marketing megapixels are the integer sensor-resolution class (48 MP),
+        // not a rounded-up count of the exact Bayer/processed pixel grid.
+        return Int(Double(width) * Double(height) / 1_000_000)
+    }
+
+    public static func videoFrameRateOptions(minimum: Double, maximum: Double) -> [Int] {
+        guard minimum.isFinite, maximum.isFinite, minimum > 0, maximum >= minimum else {
+            return []
+        }
+        return [24, 25, 30, 48, 50, 60, 120, 240]
+            .filter { Double($0) >= minimum - 0.25 && Double($0) <= maximum + 0.25 }
     }
 
     public static func aspectCrop(
