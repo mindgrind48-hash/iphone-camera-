@@ -67,6 +67,7 @@ struct PhotoAdjustments: Codable {
     var vibrance: Double = 0
     var sharpness: Double = 0.25
     var vignette: Double = 0
+    var grainAmount: Double = 0
     var look: PhotoLook = .natural
     var aspectRatio: PhotoAspectRatio = .original
     var customLUTName: String? = nil
