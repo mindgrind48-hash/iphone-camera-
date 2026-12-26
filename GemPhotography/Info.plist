@@ -10,6 +10,8 @@
     <string>Gem Photography uses the camera to capture photographs.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Gem Photography saves photographs you capture to your Photos library.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Gem Photography displays photographs from your library when you open the photo gallery.</string>
     <key>UILaunchScreen</key>
     <dict/>
     <key>UISupportedInterfaceOrientations</key>
