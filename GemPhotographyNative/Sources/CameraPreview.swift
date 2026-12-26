@@ -13,12 +13,20 @@ struct NativeCameraPreview: UIViewRepresentable {
         let view = NativePreviewView()
         view.previewLayer.session = camera.session
         view.previewLayer.videoGravity = .resizeAspectFill
-        context.coordinator.bind(device: camera.activeDevice, previewLayer: view.previewLayer)
-        context.coordinator.updateMirroring(
-            isFrontCamera: camera.isFrontCamera,
-            mirrorFrontPhotos: camera.mirrorFrontPhotos,
-            previewLayer: view.previewLayer
-        )
+        let coordinator = context.coordinator
+        view.didMoveIntoWindow = { [weak view, weak coordinator] in
+            guard let view, let coordinator else { return }
+            coordinator.bind(
+                device: camera.activeDevice,
+                previewLayer: view.previewLayer,
+                previewView: view
+            )
+            coordinator.updateMirroring(
+                isFrontCamera: camera.isFrontCamera,
+                mirrorFrontPhotos: camera.mirrorFrontPhotos,
+                previewLayer: view.previewLayer
+            )
+        }
 
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
@@ -32,7 +40,11 @@ struct NativeCameraPreview: UIViewRepresentable {
         if uiView.previewLayer.session !== camera.session {
             uiView.previewLayer.session = camera.session
         }
-        context.coordinator.bind(device: camera.activeDevice, previewLayer: uiView.previewLayer)
+        context.coordinator.bind(
+            device: camera.activeDevice,
+            previewLayer: uiView.previewLayer,
+            previewView: uiView
+        )
         context.coordinator.updateMirroring(
             isFrontCamera: camera.isFrontCamera,
             mirrorFrontPhotos: camera.mirrorFrontPhotos,
@@ -57,9 +69,17 @@ struct NativeCameraPreview: UIViewRepresentable {
             self.camera = camera
         }
 
-        func bind(device: AVCaptureDevice?, previewLayer: AVCaptureVideoPreviewLayer) {
+        func bind(
+            device: AVCaptureDevice?,
+            previewLayer: AVCaptureVideoPreviewLayer,
+            previewView: NativePreviewView
+        ) {
             self.previewLayer = previewLayer
-            guard let device, device.uniqueID != observedDeviceID else { return }
+            // Apple requires the preview layer to be attached to its view hierarchy
+            // before its rotation coordinator is created.
+            guard previewView.window != nil,
+                  let device,
+                  device.uniqueID != observedDeviceID else { return }
 
             previewAngleObservation?.invalidate()
             captureAngleObservation?.invalidate()
@@ -71,11 +91,21 @@ struct NativeCameraPreview: UIViewRepresentable {
             )
             rotationCoordinator = coordinator
 
+            // Apply both initial angles before observing changes. This avoids a
+            // transient landscape/portrait mismatch on first presentation and
+            // when switching between front and rear cameras.
+            let initialPreviewAngle = coordinator.videoRotationAngleForHorizonLevelPreview
+            if let connection = previewLayer.connection,
+               connection.isVideoRotationAngleSupported(initialPreviewAngle) {
+                connection.videoRotationAngle = initialPreviewAngle
+            }
+            camera?.setCaptureRotationAngle(coordinator.videoRotationAngleForHorizonLevelCapture)
+
             previewAngleObservation = coordinator.observe(
                 \.videoRotationAngleForHorizonLevelPreview,
-                options: [.initial, .new]
-            ) { [weak previewLayer] rotation, _ in
-                let angle = rotation.videoRotationAngleForHorizonLevelPreview
+                options: [.new]
+            ) { [weak previewLayer] _, change in
+                guard let angle = change.newValue else { return }
                 DispatchQueue.main.async {
                     guard let connection = previewLayer?.connection,
                           connection.isVideoRotationAngleSupported(angle) else { return }
@@ -85,9 +115,10 @@ struct NativeCameraPreview: UIViewRepresentable {
 
             captureAngleObservation = coordinator.observe(
                 \.videoRotationAngleForHorizonLevelCapture,
-                options: [.initial, .new]
-            ) { [weak camera] rotation, _ in
-                camera?.setCaptureRotationAngle(rotation.videoRotationAngleForHorizonLevelCapture)
+                options: [.new]
+            ) { [weak camera] _, change in
+                guard let angle = change.newValue else { return }
+                camera?.setCaptureRotationAngle(angle)
             }
         }
 
@@ -131,11 +162,19 @@ struct NativeCameraPreview: UIViewRepresentable {
 }
 
 final class NativePreviewView: UIView {
+    var didMoveIntoWindow: (() -> Void)?
+
     override class var layerClass: AnyClass {
         AVCaptureVideoPreviewLayer.self
     }
 
     var previewLayer: AVCaptureVideoPreviewLayer {
         layer as! AVCaptureVideoPreviewLayer
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        didMoveIntoWindow?()
     }
 }
