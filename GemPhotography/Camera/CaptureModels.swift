@@ -145,7 +145,7 @@ struct PhotoResolution: Identifiable, Hashable {
     let height: Int32
 
     var id: String { "\(width)x\(height)" }
-    var megapixels: Int { Int((Double(width) * Double(height) / 1_000_000).rounded()) }
+    var megapixels: Int { Int(Double(width) * Double(height) / 1_000_000) }
     var title: String { "\(megapixels) MP" }
 
     var dimensions: CMVideoDimensions {

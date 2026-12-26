@@ -234,7 +234,7 @@ struct ManualControlsView: View {
                     }
                 }
 
-                Section("Photographic look") {
+                Section("Post-capture film looks") {
                     Picker("Style", selection: Binding(
                         get: { camera.adjustments.look },
                         set: { value in camera.updateAdjustments { $0.look = value } }
@@ -253,12 +253,12 @@ struct ManualControlsView: View {
                     valueSlider("Film grain", value: adjustmentBinding(\.grainAmount), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                 }
 
-                Section("Beauty retouch") {
+                Section("Post-capture beauty retouch") {
                     valueSlider("Skin smoothing", value: beautyBinding(\.skinSmoothing), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                     valueSlider("Texture preservation", value: beautyBinding(\.texturePreservation), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                     valueSlider("Blemish softening", value: beautyBinding(\.blemishSoftening), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                     valueSlider("AI background blur", value: beautyBinding(\.backgroundBlur), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
-                    Text("Skin retouch uses face landmarks and protects detected eyes, eyebrows and lips. Background blur uses Vision person segmentation. Both are post-capture software effects, not live preview or hardware aperture changes.")
+                    Text("These are post-capture effects. They are applied to the saved edit, not the live viewfinder. The camera's exposure, focus, white balance and flash controls above affect the capture itself.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

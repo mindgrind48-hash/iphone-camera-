@@ -306,8 +306,7 @@ final class CameraManager: NSObject, ObservableObject {
     private static func outputResolutionChoices(for device: AVCaptureDevice) -> [PhotoResolution] {
         guard let maximum = largestPhotoDimensions(for: device) else { return [] }
         let pixelCount = Double(maximum.width) * Double(maximum.height)
-        let roundedMaximum = Int((pixelCount / 1_000_000).rounded())
-        let maximumMP = pixelCount >= 48_000_000 ? 48 : max(1, roundedMaximum)
+        let maximumMP = max(1, Int(pixelCount / 1_000_000))
         let options = CapturePolicy.resolutionMegapixelOptions(maxMegapixels: maximumMP)
         let aspectRatio = Double(maximum.width) / Double(maximum.height)
 
@@ -458,21 +457,45 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     private func replaceCameraInput(with device: AVCaptureDevice) {
+        let wasRunning = session.isRunning
+        if wasRunning { session.stopRunning() }
+
         do {
             let newInput = try AVCaptureDeviceInput(device: device)
             session.beginConfiguration()
-            if let currentInput { session.removeInput(currentInput) }
+            let previousInput = currentInput
+            if let previousInput { session.removeInput(previousInput) }
+
             guard session.canAddInput(newInput) else {
-                if let currentInput, session.canAddInput(currentInput) { session.addInput(currentInput) }
+                if let previousInput, session.canAddInput(previousInput) {
+                    session.addInput(previousInput)
+                }
                 session.commitConfiguration()
                 throw CameraManagerError.cannotAddInput
             }
+
             session.addInput(newInput)
             currentInput = newInput
             currentDevice = device
             selectedDimensions = Self.largestPhotoDimensions(for: device)
-            if let selectedDimensions { photoOutput.maxPhotoDimensions = selectedDimensions }
+            if let selectedDimensions {
+                photoOutput.maxPhotoDimensions = selectedDimensions
+            }
             session.commitConfiguration()
+
+            // Camera changes can alter ProRAW and Live Photo support. Configure
+            // both pipeline options while stopped, before restarting the session.
+            if photoOutput.isAppleProRAWEnabled && !photoOutput.isAppleProRAWSupported {
+                photoOutput.isAppleProRAWEnabled = false
+            }
+            if photoOutput.isLivePhotoCaptureSupported {
+                photoOutput.isLivePhotoCaptureEnabled = true
+                photoOutput.isLivePhotoAutoTrimmingEnabled = true
+            } else {
+                photoOutput.isLivePhotoCaptureEnabled = false
+            }
+
+            if wasRunning { session.startRunning() }
             rearDevices = Self.discoverRearCameras()
             publishCapabilities(for: device)
             DispatchQueue.main.async {
@@ -480,6 +503,9 @@ final class CameraManager: NSObject, ObservableObject {
                 self.flashEnabled = false
             }
         } catch {
+            if wasRunning && !session.isRunning {
+                session.startRunning()
+            }
             DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
         }
     }
@@ -499,18 +525,29 @@ final class CameraManager: NSObject, ObservableObject {
         }
         if mode.requiresRAW && livePhotoEnabled { livePhotoEnabled = false }
 
-        let requestedProRAWState: Bool? = mode == .appleProRAW ? true :
-            (mode == .bayerRAW ? false : nil)
-
         sessionQueue.async { [weak self] in
             guard let self, let device = self.currentDevice else { return }
-            if let requestedProRAWState,
-               self.photoOutput.isAppleProRAWEnabled != requestedProRAWState {
+
+            func reconfigureProRAW(_ enabled: Bool) {
+                guard self.photoOutput.isAppleProRAWEnabled != enabled else { return }
                 let wasRunning = self.session.isRunning
                 if wasRunning { self.session.stopRunning() }
                 self.photoOutput.isAppleProRAWEnabled =
-                    requestedProRAWState && self.photoOutput.isAppleProRAWSupported
+                    enabled && self.photoOutput.isAppleProRAWSupported
                 if wasRunning { self.session.startRunning() }
+            }
+
+            // Never leave ProRAW enabled while requesting ordinary HEIF/JPEG or
+            // Bayer RAW. RAW + HEIF prefers Bayer RAW, falling back to ProRAW only
+            // when the active camera has no Bayer RAW format.
+            reconfigureProRAW(mode == .appleProRAW)
+            if mode == .rawPlusHEIF {
+                let hasBayer = self.photoOutput.availableRawPhotoPixelFormatTypes.contains {
+                    AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
+                }
+                if !hasBayer && self.photoOutput.isAppleProRAWSupported {
+                    reconfigureProRAW(true)
+                }
             }
 
             let rawTypes = self.photoOutput.availableRawPhotoPixelFormatTypes
@@ -585,7 +622,7 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     func setFlashMode(_ mode: PhotoFlashMode) {
-        guard isFlashAvailable else {
+        guard isFlashAvailable || mode == .off else {
             statusMessage = "The rear LED flash is not available on the selected camera."
             return
         }
@@ -1099,6 +1136,9 @@ final class CameraManager: NSObject, ObservableObject {
         outputMegapixels: Int
     ) {
         if let error = bundle.error {
+            if let movieURL = bundle.livePhotoMovieURL {
+                try? FileManager.default.removeItem(at: movieURL)
+            }
             DispatchQueue.main.async {
                 self.isCapturing = false
                 self.burstCaptureActive = false
@@ -1110,6 +1150,9 @@ final class CameraManager: NSObject, ObservableObject {
         }
 
         guard let source = bundle.processedData ?? bundle.rawData, !source.isEmpty else {
+            if let movieURL = bundle.livePhotoMovieURL {
+                try? FileManager.default.removeItem(at: movieURL)
+            }
             DispatchQueue.main.async {
                 self.isCapturing = false
                 self.burstCaptureActive = false

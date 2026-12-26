@@ -55,6 +55,9 @@ struct CapturePolicySmokeTests {
         ])
         check("Resolution choices are deduplicated", sizes.count == 3)
         check("Resolution choices are sorted from low to high", sizes.first?.megapixels == 2 && sizes.last?.megapixels == 48)
+        check("48 MP sensor exposes 12/24/48 MP choices", CapturePolicy.resolutionMegapixelOptions(maxMegapixels: 48) == [12, 24, 48])
+        check("24 MP sensor exposes 12/24 MP choices", CapturePolicy.resolutionMegapixelOptions(maxMegapixels: 24) == [12, 24])
+        check("12 MP sensor does not show unsupported 24/48 MP choices", CapturePolicy.resolutionMegapixelOptions(maxMegapixels: 12) == [12])
 
         print("Gem Photography capture policy tests: \(passed) passed, \(failed) failed")
         if failed > 0 {
