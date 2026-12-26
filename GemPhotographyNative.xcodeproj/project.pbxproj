@@ -1,0 +1,211 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+
+/* Begin PBXBuildFile section */
+        A10000000000000000000001 /* GemPhotographyNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001; };
+        A10000000000000000000002 /* CaptureModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002; };
+        A10000000000000000000003 /* CameraCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003; };
+        A10000000000000000000004 /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004; };
+        A10000000000000000000005 /* CameraScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005; };
+        A10000000000000000000006 /* ProControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006; };
+        A10000000000000000000007 /* PhotoLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007; };
+        A10000000000000000000008 /* NativePhotoProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008; };
+        A10000000000000000000009 /* LevelIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009; };
+        A10000000000000000000010 /* NativeCameraPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+        B10000000000000000000001 /* GemPhotographyNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/GemPhotographyNativeApp.swift; sourceTree = "<group>"; };
+        B10000000000000000000002 /* CaptureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/CaptureModels.swift; sourceTree = "<group>"; };
+        B10000000000000000000003 /* CameraCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/CameraCaptureService.swift; sourceTree = "<group>"; };
+        B10000000000000000000004 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/CameraPreview.swift; sourceTree = "<group>"; };
+        B10000000000000000000005 /* CameraScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/CameraScreen.swift; sourceTree = "<group>"; };
+        B10000000000000000000006 /* ProControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/ProControlsView.swift; sourceTree = "<group>"; };
+        B10000000000000000000007 /* PhotoLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/PhotoLibraryView.swift; sourceTree = "<group>"; };
+        B10000000000000000000008 /* NativePhotoProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/NativePhotoProcessor.swift; sourceTree = "<group>"; };
+        B10000000000000000000009 /* LevelIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Sources/LevelIndicator.swift; sourceTree = "<group>"; };
+        B10000000000000000000010 /* NativeCameraPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemPhotographyNative/Core/NativeCameraPolicy.swift; sourceTree = "<group>"; };
+        B10000000000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = GemPhotographyNative/Info.plist; sourceTree = "<group>"; };
+        B10000000000000000000012 /* GemPhotographyNative.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GemPhotographyNative.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+        C10000000000000000000001 = {
+            isa = PBXGroup;
+            children = (
+                B10000000000000000000001,
+                B10000000000000000000002,
+                B10000000000000000000003,
+                B10000000000000000000004,
+                B10000000000000000000005,
+                B10000000000000000000006,
+                B10000000000000000000007,
+                B10000000000000000000008,
+                B10000000000000000000009,
+                B10000000000000000000010,
+                B10000000000000000000011,
+                C10000000000000000000002,
+            );
+            sourceTree = "<group>";
+        };
+        C10000000000000000000002 /* Products */ = {
+            isa = PBXGroup;
+            name = Products;
+            children = (B10000000000000000000012,);
+            sourceTree = "<group>";
+        };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+        D10000000000000000000001 /* GemPhotographyNative */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = E10000000000000000000002;
+            buildPhases = (
+                F10000000000000000000001,
+                F10000000000000000000002,
+                F10000000000000000000003,
+            );
+            buildRules = ();
+            dependencies = ();
+            name = GemPhotographyNative;
+            productName = GemPhotographyNative;
+            productReference = B10000000000000000000012;
+            productType = "com.apple.product-type.application";
+        };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+        D10000000000000000000002 /* Project object */ = {
+            isa = PBXProject;
+            attributes = {
+                BuildIndependentTargetsInParallel = 1;
+                LastUpgradeCheck = 2600;
+                TargetAttributes = {
+                    D10000000000000000000001 = {CreatedOnToolsVersion = 26.0; };
+                };
+            };
+            buildConfigurationList = E10000000000000000000001;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = en;
+            hasScannedForEncodings = 0;
+            knownRegions = (en, Base);
+            mainGroup = C10000000000000000000001;
+            productRefGroup = C10000000000000000000002;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (D10000000000000000000001,);
+        };
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+        F10000000000000000000001 /* Sources */ = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (
+                A10000000000000000000001,
+                A10000000000000000000002,
+                A10000000000000000000003,
+                A10000000000000000000004,
+                A10000000000000000000005,
+                A10000000000000000000006,
+                A10000000000000000000007,
+                A10000000000000000000008,
+                A10000000000000000000009,
+                A10000000000000000000010,
+            );
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXFrameworksBuildPhase section */
+        F10000000000000000000002 /* Frameworks */ = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+        F10000000000000000000003 /* Resources */ = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin XCConfigurationList section */
+        E10000000000000000000001 /* Project configuration list */ = {
+            isa = XCConfigurationList;
+            buildConfigurations = (
+                G10000000000000000000001,
+                G10000000000000000000002,
+            );
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        E10000000000000000000002 /* Target configuration list */ = {
+            isa = XCConfigurationList;
+            buildConfigurations = (
+                G10000000000000000000003,
+                G10000000000000000000004,
+            );
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+/* End XCConfigurationList section */
+
+/* Begin XCBuildConfiguration section */
+        G10000000000000000000001 /* Project Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                CLANG_ENABLE_MODULES = YES;
+                CLANG_ENABLE_OBJC_ARC = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                SDKROOT = iphoneos;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1";
+            };
+            name = Debug;
+        };
+        G10000000000000000000002 /* Project Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                CLANG_ENABLE_MODULES = YES;
+                CLANG_ENABLE_OBJC_ARC = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                SDKROOT = iphoneos;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1";
+            };
+            name = Release;
+        };
+        G10000000000000000000003 /* Target Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = GemPhotographyNative/Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.mindgrind48hash.gemphotographynative;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1";
+                SWIFT_EMIT_LOC_STRINGS = YES;
+                MARKETING_VERSION = 1.0;
+                CURRENT_PROJECT_VERSION = 1;
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+            };
+            name = Release;
+        };
+/* End XCBuildConfiguration section */
+    };
+    rootObject = D10000000000000000000002;
+}
