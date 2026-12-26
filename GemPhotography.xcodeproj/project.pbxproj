@@ -34,6 +34,7 @@
 			isa = PBXGroup;
 			children = (
 				C10000000000000000000002 /* GemPhotography */,
+				C10000000000000000000005 /* GemPhotographyCore */,
 				C10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -48,6 +49,14 @@
 				B10000000000000000000006 /* Info.plist */,
 			);
 		};
+		C10000000000000000000005 /* GemPhotographyCore */ = {
+			isa = PBXGroup;
+			path = GemPhotographyCore;
+			sourceTree = "<group>";
+			children = (
+				B10000000000000000000010 /* CapturePolicy.swift */,
+			);
+		};
 		C10000000000000000000004 /* Camera */ = {
 			isa = PBXGroup;
 			path = Camera;
@@ -59,7 +68,6 @@
 				B10000000000000000000005 /* ManualControlsView.swift */,
 				B10000000000000000000008 /* CaptureModels.swift */,
 				B10000000000000000000009 /* PhotoProcessor.swift */,
-				B10000000000000000000010 /* CapturePolicy.swift */,
 			);
 		};
 		C10000000000000000000003 /* Products */ = {
