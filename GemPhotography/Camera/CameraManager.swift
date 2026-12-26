@@ -89,6 +89,7 @@ final class CameraManager: NSObject, ObservableObject {
     private var latestProcessedData: Data?
     private var burstCaptureActive = false
     private var burstShotsRemaining = 0
+    private var latestOutputIsHEIF = true
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -871,6 +872,7 @@ final class CameraManager: NSObject, ObservableObject {
         }
 
         let processed = bundle.processedData
+        let outputFileExtension = mode.usesHEIF ? "heic" : "jpg"
         let edited = processed.flatMap {
             PhotoProcessor.render(
                 data: $0,
@@ -879,7 +881,12 @@ final class CameraManager: NSObject, ObservableObject {
                 preferHEIF: mode.usesHEIF
             )
         }
-        let assets = buildPhotoAssets(raw: bundle.rawData, original: processed, edited: edited)
+        let assets = buildPhotoAssets(
+            raw: bundle.rawData,
+            original: processed,
+            edited: edited,
+            processedFileExtension: outputFileExtension
+        )
         savePhotoAssets(assets) { [weak self] success, message in
             guard let self else { return }
             DispatchQueue.main.async {
@@ -887,6 +894,7 @@ final class CameraManager: NSObject, ObservableObject {
                 self.latestOriginalData = source
                 self.latestRawData = bundle.rawData
                 self.latestProcessedData = processed
+                self.latestOutputIsHEIF = mode.usesHEIF
                 if let displayData = edited ?? processed ?? bundle.rawData {
                     self.latestPhoto = UIImage(data: displayData)
                 }
@@ -908,14 +916,21 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
-    private func buildPhotoAssets(raw: Data?, original: Data?, edited: Data?) -> [(Data, String)] {
+    private func buildPhotoAssets(
+        raw: Data?,
+        original: Data?,
+        edited: Data?,
+        processedFileExtension: String
+    ) -> [(Data, String)] {
         var result: [(Data, String)] = []
-        if let raw, !raw.isEmpty { result.append((raw, "GemPhoto-RAW-\(UUID().uuidString).dng")) }
+        if let raw, !raw.isEmpty {
+            result.append((raw, "GemPhoto-RAW-\(UUID().uuidString).dng"))
+        }
         if let original, !original.isEmpty {
-            result.append((original, "GemPhoto-Original-\(UUID().uuidString).heic"))
+            result.append((original, "GemPhoto-Original-\(UUID().uuidString).\(processedFileExtension)"))
         }
         if let edited, !edited.isEmpty, edited != original {
-            result.append((edited, "GemPhoto-Edited-\(UUID().uuidString).heic"))
+            result.append((edited, "GemPhoto-Edited-\(UUID().uuidString).\(processedFileExtension)"))
         }
         return result
     }
@@ -953,7 +968,7 @@ final class CameraManager: NSObject, ObservableObject {
         }
         let snapshot = adjustments
         let beautySnapshot = beauty
-        let preferHEIF = captureMode.usesHEIF
+        let preferHEIF = latestOutputIsHEIF
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self,
                   let data = PhotoProcessor.render(
@@ -962,7 +977,8 @@ final class CameraManager: NSObject, ObservableObject {
                 DispatchQueue.main.async { self?.statusMessage = "The edited image could not be rendered." }
                 return
             }
-            self.savePhotoAssets([(data, "GemPhoto-Edit-\(UUID().uuidString).heic")]) { success, message in
+            let fileExtension = preferHEIF ? "heic" : "jpg"
+            self.savePhotoAssets([(data, "GemPhoto-Edit-\(UUID().uuidString).\(fileExtension)")]) { success, message in
                 DispatchQueue.main.async {
                     self.latestPhoto = UIImage(data: data)
                     self.statusMessage = success ? "Edited copy saved. Original preserved." : message
