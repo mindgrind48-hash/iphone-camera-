@@ -20,7 +20,7 @@ enum CaptureMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum PhotoLook: String, CaseIterable, Identifiable {
+enum PhotoLook: String, CaseIterable, Identifiable, Codable {
     case natural = "Natural"
     case vivid = "Vivid"
     case warm = "Warm"
@@ -35,7 +35,7 @@ enum PhotoLook: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-struct PhotoAdjustments {
+struct PhotoAdjustments: Codable {
     var exposure: Double = 0
     var contrast: Double = 1
     var saturation: Double = 1
@@ -46,7 +46,7 @@ struct PhotoAdjustments {
     var look: PhotoLook = .natural
 }
 
-struct BeautySettings {
+struct BeautySettings: Codable {
     var skinSmoothing: Double = 0
     var texturePreservation: Double = 0.8
     var blemishSoftening: Double = 0
@@ -68,5 +68,34 @@ struct PhotoResolution: Identifiable, Hashable {
 
     var dimensions: CMVideoDimensions {
         CMVideoDimensions(width: width, height: height)
+    }
+}
+
+struct PhotoPreset: Identifiable, Codable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    var createdAt: Date = Date()
+    var adjustments: PhotoAdjustments
+    var beauty: BeautySettings
+
+    static func == (lhs: PhotoPreset, rhs: PhotoPreset) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
+enum PhotoPresetStorage {
+    private static let storageKey = "com.mindgrind48hash.gemphotography.photoPresets"
+
+    static func load() -> [PhotoPreset] {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let presets = try? JSONDecoder().decode([PhotoPreset].self, from: data) else {
+            return []
+        }
+        return presets.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    static func save(_ presets: [PhotoPreset]) {
+        guard let data = try? JSONEncoder().encode(presets) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
     }
 }
