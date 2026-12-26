@@ -10,39 +10,36 @@ struct CameraScreen: View {
         GeometryReader { geometry in
             ZStack {
                 Color.black.ignoresSafeArea()
-
                 CameraPreview(session: camera.session)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .gesture(
-                        SpatialTapGesture()
-                            .onEnded { value in
-                                let point = CGPoint(
-                                    x: min(max(value.location.x / geometry.size.width, 0), 1),
-                                    y: min(max(value.location.y / geometry.size.height, 0), 1)
-                                )
-                                camera.focus(at: point)
-                            }
+                        SpatialTapGesture().onEnded { value in
+                            let point = CGPoint(
+                                x: min(max(value.location.x / geometry.size.width, 0), 1),
+                                y: min(max(value.location.y / geometry.size.height, 0), 1)
+                            )
+                            camera.focus(at: point)
+                        }
                     )
                     .simultaneousGesture(
                         MagnifyGesture()
                             .onChanged { value in
                                 camera.setZoom(zoomAtGestureStart * value.magnification)
                             }
-                            .onEnded { _ in
-                                zoomAtGestureStart = camera.zoomFactor
-                            }
+                            .onEnded { _ in zoomAtGestureStart = camera.zoomFactor }
                     )
 
                 VStack(spacing: 0) {
                     topBar
-                    Spacer()
+                    histogramPanel
+                    Spacer(minLength: 12)
+                    formatSelector
                     if !camera.availableLenses.isEmpty && !camera.isFrontCamera {
-                        lensSelector
-                            .padding(.bottom, 22)
+                        lensSelector.padding(.top, 12)
                     }
-                    captureBar
-                    statusBar
+                    captureBar.padding(.top, 18)
+                    statusBar.padding(.top, 10)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
@@ -57,55 +54,99 @@ struct CameraScreen: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $camera.showEditor) {
+            PhotoEditorView(camera: camera)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var topBar: some View {
         HStack {
-            Button {
-                camera.toggleFlash()
-            } label: {
+            Button { camera.toggleFlash() } label: {
                 Image(systemName: camera.flashEnabled ? "bolt.fill" : "bolt.slash")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.35), in: Circle())
+                    .background(.black.opacity(0.38), in: Circle())
             }
+            .disabled(!camera.isFlashAvailable)
             .accessibilityLabel("Toggle flash")
 
             Spacer()
-
             VStack(spacing: 2) {
                 Text("GEM PHOTOGRAPHY")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .tracking(1.6)
-                Text(camera.isFrontCamera ? "FRONT CAMERA" : "PHOTO")
+                Text(camera.captureMode.rawValue.uppercased())
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.72))
             }
             .foregroundStyle(.white)
-
             Spacer()
 
-            Button {
-                showManualControls = true
-            } label: {
+            Button { showManualControls = true } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.35), in: Circle())
+                    .background(.black.opacity(0.38), in: Circle())
             }
-            .accessibilityLabel("Manual camera controls")
+            .accessibilityLabel("Photography controls")
         }
         .padding(.top, 10)
+    }
+
+    private var histogramPanel: some View {
+        HStack(spacing: 10) {
+            Text("LIVE")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white.opacity(0.8))
+            HistogramView(values: camera.histogram)
+                .frame(height: 34)
+            if camera.highlightPercent > 1.0 {
+                Text("CLIP \(Int(camera.highlightPercent))%")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.yellow)
+            } else {
+                Text("HIST")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.black.opacity(0.48), in: RoundedRectangle(cornerRadius: 12))
+        .opacity(camera.histogramEnabled ? 1 : 0)
+        .padding(.top, 8)
+    }
+
+    private var formatSelector: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(camera.availableCaptureModes) { mode in
+                    Button { camera.setCaptureMode(mode) } label: {
+                        Text(mode.rawValue)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(camera.captureMode == mode ? .black : .white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(
+                                camera.captureMode == mode ? Color.white : Color.black.opacity(0.42),
+                                in: Capsule()
+                            )
+                    }
+                    .accessibilityLabel("Capture format \(mode.rawValue)")
+                }
+            }
+            .padding(.horizontal, 2)
+        }
     }
 
     private var lensSelector: some View {
         HStack(spacing: 12) {
             ForEach(camera.availableLenses) { lens in
-                Button {
-                    camera.selectLens(id: lens.id)
-                } label: {
+                Button { camera.selectLens(id: lens.id) } label: {
                     Text(lens.title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(camera.selectedLensID == lens.id ? .black : .white)
@@ -115,7 +156,7 @@ struct CameraScreen: View {
                             in: Capsule()
                         )
                 }
-                .accessibilityLabel("Select (lens.title) lens")
+                .accessibilityLabel("Select \(lens.title) lens")
             }
         }
         .padding(7)
@@ -126,9 +167,7 @@ struct CameraScreen: View {
         HStack(alignment: .center) {
             Group {
                 if let latestPhoto = camera.latestPhoto {
-                    Image(uiImage: latestPhoto)
-                        .resizable()
-                        .scaledToFill()
+                    Image(uiImage: latestPhoto).resizable().scaledToFill()
                 } else {
                     Image(systemName: "photo")
                         .font(.system(size: 19))
@@ -140,19 +179,12 @@ struct CameraScreen: View {
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.55), lineWidth: 1))
             .frame(maxWidth: .infinity)
 
-            Button {
-                camera.capturePhoto()
-            } label: {
+            Button { camera.capturePhoto() } label: {
                 ZStack {
-                    Circle()
-                        .stroke(.white, lineWidth: 4)
-                        .frame(width: 76, height: 76)
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 62, height: 62)
+                    Circle().stroke(.white, lineWidth: 4).frame(width: 76, height: 76)
+                    Circle().fill(.white).frame(width: 62, height: 62)
                     if camera.isCapturing {
-                        ProgressView()
-                            .tint(.black)
+                        ProgressView().tint(.black)
                     }
                 }
             }
@@ -160,29 +192,54 @@ struct CameraScreen: View {
             .accessibilityLabel("Take photograph")
             .frame(maxWidth: .infinity)
 
-            Button {
-                camera.switchCamera()
+            Menu {
+                Button("Capture now") { camera.capturePhoto() }
+                Button("3-second timer") { camera.capturePhoto(after: 3) }
+                Button("5-second timer") { camera.capturePhoto(after: 5) }
+                Button("10-second timer") { camera.capturePhoto(after: 10) }
             } label: {
-                Image(systemName: "camera.rotate")
+                Image(systemName: "timer")
                     .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 48, height: 48)
                     .background(.black.opacity(0.35), in: Circle())
             }
-            .accessibilityLabel("Switch front and rear camera")
             .frame(maxWidth: .infinity)
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, 4)
     }
 
     private var statusBar: some View {
         Text(camera.statusMessage)
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.white.opacity(0.82))
+            .foregroundStyle(.white.opacity(0.86))
             .lineLimit(2)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
-            .background(.black.opacity(0.28), in: Capsule())
+            .background(.black.opacity(0.35), in: Capsule())
+    }
+}
+
+private struct HistogramView: View {
+    let values: [Double]
+
+    var body: some View {
+        Canvas { context, size in
+            guard !values.isEmpty else { return }
+            let maxValue = max(values.max() ?? 0, 0.0001)
+            let barWidth = size.width / CGFloat(values.count)
+            for (index, value) in values.enumerated() {
+                let height = CGFloat(value / maxValue) * size.height
+                let rect = CGRect(
+                    x: CGFloat(index) * barWidth,
+                    y: size.height - height,
+                    width: max(1, barWidth - 1),
+                    height: height
+                )
+                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(.white.opacity(0.82)))
+            }
+        }
+        .accessibilityLabel("Live luminance histogram")
     }
 }
