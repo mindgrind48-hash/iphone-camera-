@@ -17,8 +17,24 @@ enum PhotoProcessor {
         guard var image = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
             return nil
         }
-        let extent = image.extent.integral
+        var extent = image.extent.integral
         guard !extent.isEmpty else { return nil }
+
+        if let targetRatio = adjustments.aspectRatio.numericRatio, targetRatio > 0 {
+            let sourceRatio = extent.width / extent.height
+            var crop = extent
+            if sourceRatio > targetRatio {
+                let cropWidth = extent.height * targetRatio
+                crop.origin.x = extent.midX - cropWidth / 2
+                crop.size.width = cropWidth
+            } else {
+                let cropHeight = extent.width / targetRatio
+                crop.origin.y = extent.midY - cropHeight / 2
+                crop.size.height = cropHeight
+            }
+            extent = crop.integral
+            image = image.cropped(to: extent)
+        }
 
         if beauty.skinSmoothing > 0.001 {
             image = smoothDetectedFaces(in: image, settings: beauty)
