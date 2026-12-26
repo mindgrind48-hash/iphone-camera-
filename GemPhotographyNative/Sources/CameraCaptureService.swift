@@ -1,0 +1,1157 @@
+import AVFoundation
+import Combine
+import CoreImage
+import CoreVideo
+import Photos
+import SwiftUI
+import UIKit
+
+final class CameraCaptureService: NSObject, ObservableObject {
+    @Published private(set) var session = AVCaptureSession()
+    @Published private(set) var activeDevice: AVCaptureDevice?
+    @Published private(set) var isCameraReady = false
+    @Published private(set) var isCapturing = false
+    @Published private(set) var isRecording = false
+    @Published private(set) var isFrontCamera = false
+    @Published private(set) var availablePhotoFormats: [NativePhotoFormat] = [.heif, .jpeg]
+    @Published private(set) var availableMegapixels: [Int] = [12, 24, 48]
+    @Published private(set) var zoomStops: [Double] = [1]
+    @Published private(set) var maximumZoom: Double = 1
+    @Published private(set) var minimumZoom: Double = 1
+    @Published private(set) var actualMegapixels = 12
+    @Published private(set) var isFlashAvailable = false
+    @Published private(set) var isLivePhotoAvailable = false
+    @Published private(set) var isPortraitDepthAvailable = false
+    @Published private(set) var histogram: [Double] = Array(repeating: 0, count: 32)
+    @Published private(set) var latestPhoto: UIImage?
+    @Published private(set) var countdown: Int?
+    @Published var statusMessage = "Preparing camera…"
+
+    @Published var captureMode: NativeCaptureMode = .photo
+    @Published var photoFormat: NativePhotoFormat = .heif
+    @Published var photoAspect: NativePhotoAspect = .fourThree
+    @Published var flashMode: NativeFlashMode = .off
+    @Published var timer: NativeTimer = .off
+    @Published var livePhotoEnabled = false
+    @Published var gridEnabled = false
+    @Published var levelEnabled = true
+    @Published var histogramEnabled = false
+    @Published var mirrorFrontPhotos = false
+    @Published var zoomFactor: Double = 1
+    @Published var selectedMegapixels = 24
+    @Published var exposureBias: Double = 0
+    @Published var minimumExposureBias: Double = -2
+    @Published var maximumExposureBias: Double = 2
+    @Published var manualExposureEnabled = false
+    @Published var iso: Double = 100
+    @Published var minimumISO: Double = 25
+    @Published var maximumISO: Double = 1600
+    @Published var shutterSeconds: Double = 1.0 / 120.0
+    @Published var minimumShutterSeconds: Double = 1.0 / 8000.0
+    @Published var maximumShutterSeconds: Double = 1.0 / 2.0
+    @Published var manualFocusEnabled = false
+    @Published var focusPosition: Double = 0.5
+    @Published var whiteBalanceKelvin: Double = 5600
+    @Published var whiteBalanceTint: Double = 0
+    @Published var manualWhiteBalanceEnabled = false
+    @Published var apertureLabel = "ƒ/1.78"
+    @Published var videoFrameRate = 30
+
+    private let sessionQueue = DispatchQueue(label: "com.mindgrind48.gemphotographynative.session", qos: .userInitiated)
+    private let analysisQueue = DispatchQueue(label: "com.mindgrind48.gemphotographynative.analysis", qos: .userInteractive)
+    private let photoOutput = AVCapturePhotoOutput()
+    private let movieOutput = AVCaptureMovieFileOutput()
+    private let videoDataOutput = AVCaptureVideoDataOutput()
+    private var currentInput: AVCaptureDeviceInput?
+    private var audioInput: AVCaptureDeviceInput?
+    private var currentDevice: AVCaptureDevice?
+    private var photoDelegates: [Int64: NativePhotoCaptureDelegate] = [:]
+    private var selectedPhotoDimensions: CMVideoDimensions?
+    private var requestedCaptureAngle: CGFloat = 0
+    private var countdownWorkItem: DispatchWorkItem?
+    private var preferences = NativeCameraPreferences()
+    private var didConfigureSession = false
+
+    override init() {
+        super.init()
+        restorePreferences()
+    }
+
+    func start() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            configureAndStart()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                guard let self else { return }
+                if granted {
+                    self.configureAndStart()
+                } else {
+                    DispatchQueue.main.async { self.statusMessage = "Allow camera access in Settings to use Gem Photography." }
+                }
+            }
+        case .denied, .restricted:
+            statusMessage = "Allow camera access in Settings to use Gem Photography."
+        @unknown default:
+            statusMessage = "Camera permission is unavailable."
+        }
+    }
+
+    func stop() {
+        countdownWorkItem?.cancel()
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
+            if self.session.isRunning { self.session.stopRunning() }
+            DispatchQueue.main.async { self.isCameraReady = false }
+        }
+    }
+
+    private func configureAndStart() {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            do {
+                if !self.didConfigureSession {
+                    try self.configureSession()
+                }
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                }
+                if let device = self.currentDevice {
+                    DispatchQueue.main.async {
+                        self.isCameraReady = true
+                        self.statusMessage = "Ready"
+                        self.publishCapabilities(for: device)
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.isCameraReady = false
+                    self.statusMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func configureSession() throws {
+        guard let device = Self.defaultCamera(position: .back) else {
+            throw NativeCameraError.noCamera
+        }
+        let input = try AVCaptureDeviceInput(device: device)
+
+        session.beginConfiguration()
+        session.sessionPreset = .photo
+
+        guard session.canAddInput(input) else {
+            session.commitConfiguration()
+            throw NativeCameraError.cannotAddCamera
+        }
+        session.addInput(input)
+        currentInput = input
+        currentDevice = device
+
+        guard session.canAddOutput(photoOutput) else {
+            session.commitConfiguration()
+            throw NativeCameraError.cannotAddPhotoOutput
+        }
+        session.addOutput(photoOutput)
+        photoOutput.maxPhotoQualityPrioritization = .quality
+        if photoOutput.isAppleProRAWSupported {
+            photoOutput.isAppleProRAWEnabled = true
+        }
+        if photoOutput.isDepthDataDeliverySupported {
+            photoOutput.isDepthDataDeliveryEnabled = true
+        }
+        if photoOutput.isPortraitEffectsMatteDeliverySupported {
+            photoOutput.isPortraitEffectsMatteDeliveryEnabled = true
+        }
+        configurePhotoDimensions(for: device)
+
+        if session.canAddOutput(movieOutput) {
+            session.addOutput(movieOutput)
+        }
+
+        videoDataOutput.alwaysDiscardsLateVideoFrames = true
+        videoDataOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        ]
+        if session.canAddOutput(videoDataOutput) {
+            session.addOutput(videoDataOutput)
+            videoDataOutput.setSampleBufferDelegate(self, queue: analysisQueue)
+        }
+
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
+            addAudioInputIfNeeded()
+        }
+
+        session.commitConfiguration()
+        didConfigureSession = true
+    }
+
+    private static func defaultCamera(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        if position == .back {
+            return AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back)
+                ?? AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back)
+                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        }
+        return AVCaptureDevice.default(.builtInTrueDepthCamera, for: .video, position: .front)
+            ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+    }
+
+    private func configurePhotoDimensions(for device: AVCaptureDevice) {
+        let dimensions = device.activeFormat.supportedMaxPhotoDimensions
+        guard !dimensions.isEmpty else {
+            selectedPhotoDimensions = nil
+            return
+        }
+        let preferred = dimensions.max {
+            Int64($0.width) * Int64($0.height) < Int64($1.width) * Int64($1.height)
+        }
+        selectedPhotoDimensions = preferred
+        if let preferred {
+            photoOutput.maxPhotoDimensions = preferred
+        }
+    }
+
+    private func publishCapabilities(for device: AVCaptureDevice) {
+        let rawTypes = photoOutput.availableRawPhotoPixelFormatTypes
+        var formats: [NativePhotoFormat] = [.heif, .jpeg]
+        if rawTypes.contains(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }) {
+            formats.append(.bayerRAW)
+            formats.append(.rawPlusHEIF)
+        }
+        if photoOutput.isAppleProRAWSupported,
+           rawTypes.contains(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }) {
+            formats.append(.appleProRAW)
+        }
+
+        let dimensions = device.activeFormat.supportedMaxPhotoDimensions
+        let megapixels = Array(Set(dimensions.map {
+            NativeCameraPolicy.megapixels(width: Int($0.width), height: Int($0.height))
+        })).filter { $0 > 0 }.sorted()
+        let minimumZoom = Double(device.minAvailableVideoZoomFactor)
+        let maximumZoom = Double(device.maxAvailableVideoZoomFactor)
+        let stops = NativeCameraPolicy.zoomStops(minimum: minimumZoom, maximum: maximumZoom)
+        let flashAvailable = device.hasFlash && !photoOutput.supportedFlashModes.isEmpty
+        let liveAvailable = photoOutput.isLivePhotoCaptureSupported
+        let portraitAvailable = photoOutput.isDepthDataDeliverySupported ||
+            photoOutput.isPortraitEffectsMatteDeliverySupported
+
+        DispatchQueue.main.async {
+            self.activeDevice = device
+            self.isFrontCamera = device.position == .front
+            self.availablePhotoFormats = formats
+            self.availableMegapixels = megapixels.isEmpty ? [12] : megapixels
+            self.minimumZoom = minimumZoom
+            self.maximumZoom = maximumZoom
+            self.zoomStops = stops
+            self.zoomFactor = Double(device.videoZoomFactor)
+            self.isFlashAvailable = flashAvailable
+            self.isLivePhotoAvailable = liveAvailable && self.audioInput != nil
+            self.isPortraitDepthAvailable = portraitAvailable
+            self.minimumExposureBias = Double(device.minExposureTargetBias)
+            self.maximumExposureBias = Double(device.maxExposureTargetBias)
+            self.exposureBias = Double(device.exposureTargetBias)
+            self.minimumISO = Double(device.activeFormat.minISO)
+            self.maximumISO = Double(device.activeFormat.maxISO)
+            self.iso = Double(device.iso)
+            let durationRange = device.activeFormat
+            self.minimumShutterSeconds = max(1.0 / 100_000.0, durationRange.minExposureDuration.seconds)
+            self.maximumShutterSeconds = max(self.minimumShutterSeconds, durationRange.maxExposureDuration.seconds)
+            self.shutterSeconds = min(max(device.exposureDuration.seconds, self.minimumShutterSeconds), self.maximumShutterSeconds)
+            self.manualExposureEnabled = device.exposureMode == .custom
+            self.manualFocusEnabled = device.focusMode == .locked
+            self.focusPosition = Double(device.lensPosition)
+            self.apertureLabel = String(format: "ƒ/%.2f", Double(device.lensAperture))
+            if !self.availablePhotoFormats.contains(self.photoFormat) {
+                self.photoFormat = .heif
+            }
+            if !self.availableMegapixels.contains(self.selectedMegapixels) {
+                self.selectedMegapixels = self.availableMegapixels.last ?? 12
+            }
+        }
+    }
+
+    func switchCamera() {
+        sessionQueue.async { [weak self] in
+            guard let self, let oldDevice = self.currentDevice else { return }
+            let newPosition: AVCaptureDevice.Position = oldDevice.position == .back ? .front : .back
+            guard let newDevice = Self.defaultCamera(position: newPosition),
+                  let newInput = try? AVCaptureDeviceInput(device: newDevice) else { return }
+
+            self.session.beginConfiguration()
+            if let currentInput = self.currentInput {
+                self.session.removeInput(currentInput)
+            }
+            guard self.session.canAddInput(newInput) else {
+                if let oldInput = self.currentInput, self.session.canAddInput(oldInput) {
+                    self.session.addInput(oldInput)
+                }
+                self.session.commitConfiguration()
+                return
+            }
+            self.session.addInput(newInput)
+            self.currentInput = newInput
+            self.currentDevice = newDevice
+            self.configurePhotoDimensions(for: newDevice)
+            self.session.commitConfiguration()
+
+            self.livePhotoEnabled = false
+            DispatchQueue.main.async {
+                self.livePhotoEnabled = false
+                self.publishCapabilities(for: newDevice)
+                self.statusMessage = newPosition == .front ? "Front camera" : "Rear camera"
+            }
+        }
+    }
+
+    func setCaptureMode(_ mode: NativeCaptureMode) {
+        guard mode != .portrait || isPortraitDepthAvailable else {
+            statusMessage = "Portrait depth capture is unavailable on this camera."
+            return
+        }
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            let preset: AVCaptureSession.Preset = mode == .video ? .hd4K3840x2160 : .photo
+            self.session.beginConfiguration()
+            if self.session.canSetSessionPreset(preset) {
+                self.session.sessionPreset = preset
+            } else if mode == .video && self.session.canSetSessionPreset(.high) {
+                self.session.sessionPreset = .high
+            }
+            self.session.commitConfiguration()
+            DispatchQueue.main.async {
+                self.captureMode = mode
+                self.persistPreferences()
+                self.statusMessage = mode == .portrait ? "Portrait mode" : mode == .video ? "Video mode" : "Photo mode"
+            }
+        }
+    }
+
+    func setZoom(_ value: Double) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            let safe = NativeCameraPolicy.bounded(
+                value,
+                minimum: Double(device.minAvailableVideoZoomFactor),
+                maximum: Double(device.maxAvailableVideoZoomFactor)
+            )
+            do {
+                try device.lockForConfiguration()
+                device.videoZoomFactor = CGFloat(safe)
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.zoomFactor = safe
+                }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func focusAndExpose(at point: CGPoint) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = point
+                    if device.isFocusModeSupported(.autoFocus) {
+                        device.focusMode = .autoFocus
+                    }
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = point
+                    if device.isExposureModeSupported(.continuousAutoExposure) {
+                        device.exposureMode = .continuousAutoExposure
+                    }
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.manualFocusEnabled = false
+                    self.manualExposureEnabled = false
+                    self.statusMessage = "Focus and exposure set"
+                }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func setFlashMode(_ mode: NativeFlashMode) {
+        guard isFlashAvailable else {
+            flashMode = .off
+            statusMessage = "Flash is unavailable on the front camera."
+            return
+        }
+        guard photoOutput.supportedFlashModes.contains(mode.avMode) else {
+            statusMessage = "This flash mode is not supported by the active camera."
+            return
+        }
+        flashMode = mode
+        preferences.flashMode = mode.rawValue
+        persistPreferences()
+    }
+
+    func setPhotoFormat(_ format: NativePhotoFormat) {
+        guard availablePhotoFormats.contains(format) else {
+            statusMessage = "\(format.rawValue) is not supported by the active camera."
+            return
+        }
+        photoFormat = format
+        preferences.photoFormat = format.rawValue
+        if format.requiresRAW {
+            livePhotoEnabled = false
+            preferences.livePhotoEnabled = false
+        }
+        persistPreferences()
+    }
+
+    func setMegapixels(_ value: Int) {
+        guard availableMegapixels.contains(value) else { return }
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            let dimensions = device.activeFormat.supportedMaxPhotoDimensions
+            guard let match = dimensions.min(by: {
+                abs(NativeCameraPolicy.megapixels(width: Int($0.width), height: Int($0.height)) - value) <
+                abs(NativeCameraPolicy.megapixels(width: Int($1.width), height: Int($1.height)) - value)
+            }) else { return }
+            self.session.beginConfiguration()
+            self.photoOutput.maxPhotoDimensions = match
+            self.session.commitConfiguration()
+            self.selectedPhotoDimensions = match
+            DispatchQueue.main.async {
+                self.selectedMegapixels = NativeCameraPolicy.megapixels(
+                    width: Int(match.width),
+                    height: Int(match.height)
+                )
+                self.preferences.selectedMegapixels = self.selectedMegapixels
+                self.persistPreferences()
+            }
+        }
+    }
+
+    func setAspect(_ aspect: NativePhotoAspect) {
+        photoAspect = aspect
+        preferences.photoAspect = aspect.rawValue
+        persistPreferences()
+    }
+
+    func setTimer(_ value: NativeTimer) {
+        timer = value
+        preferences.timerSeconds = value.rawValue
+        persistPreferences()
+    }
+
+    func setLivePhotoEnabled(_ enabled: Bool) {
+        guard !photoFormat.requiresRAW, captureMode == .photo else {
+            livePhotoEnabled = false
+            statusMessage = "Live Photo requires standard HEIF or JPEG Photo mode."
+            return
+        }
+        guard photoOutput.isLivePhotoCaptureSupported else {
+            livePhotoEnabled = false
+            statusMessage = "Live Photo is not supported by this camera."
+            return
+        }
+        if !enabled {
+            sessionQueue.async { [weak self] in
+                guard let self else { return }
+                self.session.beginConfiguration()
+                self.photoOutput.isLivePhotoCaptureEnabled = false
+                self.session.commitConfiguration()
+                DispatchQueue.main.async {
+                    self.livePhotoEnabled = false
+                    self.preferences.livePhotoEnabled = false
+                    self.persistPreferences()
+                }
+            }
+            return
+        }
+
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+            guard let self else { return }
+            self.sessionQueue.async {
+                guard granted else {
+                    DispatchQueue.main.async {
+                        self.livePhotoEnabled = false
+                        self.isLivePhotoAvailable = false
+                        self.statusMessage = "Microphone access is needed for Live Photo sound."
+                    }
+                    return
+                }
+                self.session.beginConfiguration()
+                self.addAudioInputIfNeeded()
+                let supported = self.photoOutput.isLivePhotoCaptureSupported
+                if supported {
+                    self.photoOutput.isLivePhotoCaptureEnabled = true
+                }
+                self.session.commitConfiguration()
+                DispatchQueue.main.async {
+                    self.isLivePhotoAvailable = supported && self.audioInput != nil
+                    self.livePhotoEnabled = supported && self.audioInput != nil
+                    self.preferences.livePhotoEnabled = self.livePhotoEnabled
+                    self.persistPreferences()
+                    if !self.livePhotoEnabled {
+                        self.statusMessage = "Live Photo could not be enabled for this camera."
+                    }
+                }
+            }
+        }
+    }
+
+    private func addAudioInputIfNeeded() {
+        guard audioInput == nil,
+              let microphone = AVCaptureDevice.default(for: .audio),
+              let input = try? AVCaptureDeviceInput(device: microphone),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        audioInput = input
+    }
+
+    func setExposureBias(_ value: Double) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            let safe = NativeCameraPolicy.bounded(
+                value,
+                minimum: Double(device.minExposureTargetBias),
+                maximum: Double(device.maxExposureTargetBias)
+            )
+            device.setExposureTargetBias(Float(safe), completionHandler: nil)
+            DispatchQueue.main.async { self.exposureBias = safe }
+        }
+    }
+
+    func setManualExposure(iso newISO: Double, shutter newShutter: Double) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice,
+                  device.isExposureModeSupported(.custom) else { return }
+            let safeISO = NativeCameraPolicy.bounded(
+                newISO,
+                minimum: Double(device.activeFormat.minISO),
+                maximum: Double(device.activeFormat.maxISO)
+            )
+            let safeShutter = NativeCameraPolicy.bounded(
+                newShutter,
+                minimum: device.activeFormat.minExposureDuration.seconds,
+                maximum: device.activeFormat.maxExposureDuration.seconds
+            )
+            do {
+                try device.lockForConfiguration()
+                device.setExposureModeCustom(
+                    duration: CMTime(seconds: safeShutter, preferredTimescale: 1_000_000_000),
+                    iso: Float(safeISO),
+                    completionHandler: nil
+                )
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.iso = safeISO
+                    self.shutterSeconds = safeShutter
+                    self.manualExposureEnabled = true
+                }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func setAutomaticExposure() {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async { self.manualExposureEnabled = false }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func setManualFocus(_ position: Double) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice,
+                  device.isFocusModeSupported(.locked) else { return }
+            let safe = NativeCameraPolicy.bounded(position, minimum: 0, maximum: 1)
+            do {
+                try device.lockForConfiguration()
+                device.setFocusModeLocked(lensPosition: Float(safe), completionHandler: nil)
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.focusPosition = safe
+                    self.manualFocusEnabled = true
+                }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func setAutomaticFocus() {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async { self.manualFocusEnabled = false }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func setWhiteBalance(kelvin: Double, tint: Double) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice,
+                  device.isWhiteBalanceModeSupported(.locked) else { return }
+            do {
+                try device.lockForConfiguration()
+                let values = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                    temperature: Float(kelvin),
+                    tint: Float(tint)
+                )
+                let gains = device.deviceWhiteBalanceGains(for: values)
+                let maximum = device.maxWhiteBalanceGain
+                let safeGains = AVCaptureDevice.WhiteBalanceGains(
+                    redGain: min(maximum, max(1, gains.redGain)),
+                    greenGain: min(maximum, max(1, gains.greenGain)),
+                    blueGain: min(maximum, max(1, gains.blueGain))
+                )
+                device.setWhiteBalanceModeLocked(with: safeGains, completionHandler: nil)
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.whiteBalanceKelvin = kelvin
+                    self.whiteBalanceTint = tint
+                    self.manualWhiteBalanceEnabled = true
+                }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func setAutomaticWhiteBalance() {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async { self.manualWhiteBalanceEnabled = false }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    func setCaptureRotationAngle(_ angle: CGFloat) {
+        guard angle.isFinite else { return }
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.requestedCaptureAngle = angle
+            if let connection = self.photoOutput.connection(with: .video),
+               connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+            if let connection = self.movieOutput.connection(with: .video),
+               connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+        }
+    }
+
+    func setMirrorFrontPhotos(_ enabled: Bool) {
+        sessionQueue.async { [weak self] in
+            guard let self, self.isFrontCamera else { return }
+            guard let connection = self.photoOutput.connection(with: .video),
+                  connection.isVideoMirroringSupported else { return }
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = enabled
+        }
+    }
+
+    func capturePhoto() {
+        guard captureMode != .video else {
+            statusMessage = "Switch to Photo or Portrait to take a still image."
+            return
+        }
+        guard timer.rawValue > 0 else {
+            performPhotoCapture()
+            return
+        }
+        countdownWorkItem?.cancel()
+        beginCountdown(timer.rawValue)
+    }
+
+    private func beginCountdown(_ remaining: Int) {
+        countdown = remaining
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if remaining > 1 {
+                self.beginCountdown(remaining - 1)
+            } else {
+                self.countdown = nil
+                self.performPhotoCapture()
+            }
+        }
+        countdownWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    func cancelCountdown() {
+        countdownWorkItem?.cancel()
+        countdownWorkItem = nil
+        countdown = nil
+    }
+
+    private func performPhotoCapture() {
+        sessionQueue.async { [weak self] in
+            guard let self, self.session.isRunning, !self.isCapturing else { return }
+            guard let settings = self.makePhotoSettings() else {
+                DispatchQueue.main.async { self.statusMessage = "The selected format is unavailable." }
+                return
+            }
+
+            let delegate = NativePhotoCaptureDelegate { [weak self] result in
+                guard let self else { return }
+                self.photoDelegates[settings.uniqueID] = nil
+                self.finishPhotoCapture(result)
+            }
+            self.photoDelegates[settings.uniqueID] = delegate
+            DispatchQueue.main.async {
+                self.isCapturing = true
+                self.statusMessage = "Capturing…"
+            }
+            self.photoOutput.capturePhoto(with: settings, delegate: delegate)
+        }
+    }
+
+    private func makePhotoSettings() -> AVCapturePhotoSettings? {
+        let codec: AVVideoCodecType = photoFormat == .jpeg ? .jpeg : .hevc
+        let processedFormat: [String: Any] = [AVVideoCodecKey: codec]
+        let rawTypes = photoOutput.availableRawPhotoPixelFormatTypes
+        let bayer = rawTypes.first(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) })
+        let proRAW = rawTypes.first(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
+
+        let settings: AVCapturePhotoSettings
+        switch photoFormat {
+        case .heif, .jpeg:
+            settings = AVCapturePhotoSettings(format: processedFormat)
+        case .bayerRAW:
+            guard let bayer else { return nil }
+            settings = AVCapturePhotoSettings(rawPixelFormatType: bayer)
+        case .appleProRAW:
+            guard photoOutput.isAppleProRAWEnabled, let proRAW else { return nil }
+            settings = AVCapturePhotoSettings(rawPixelFormatType: proRAW)
+        case .rawPlusHEIF:
+            guard let bayer else { return nil }
+            settings = AVCapturePhotoSettings(rawPixelFormatType: bayer, processedFormat: [AVVideoCodecKey: AVVideoCodecType.hevc])
+        }
+
+        settings.photoQualityPrioritization = .quality
+        if let selectedPhotoDimensions,
+           currentDevice?.activeFormat.supportedMaxPhotoDimensions.contains(where: {
+               $0.width == selectedPhotoDimensions.width && $0.height == selectedPhotoDimensions.height
+           }) == true {
+            settings.maxPhotoDimensions = selectedPhotoDimensions
+        }
+
+        if let device = currentDevice, device.hasFlash,
+           photoOutput.supportedFlashModes.contains(flashMode.avMode) {
+            settings.flashMode = flashMode.avMode
+        }
+
+        if captureMode == .portrait && !photoFormat.requiresRAW {
+            if photoOutput.isDepthDataDeliveryEnabled {
+                settings.isDepthDataDeliveryEnabled = true
+                settings.embedsDepthDataInPhoto = true
+            }
+            if photoOutput.isPortraitEffectsMatteDeliveryEnabled {
+                settings.isPortraitEffectsMatteDeliveryEnabled = true
+                settings.embedsPortraitEffectsMatteInPhoto = true
+            }
+        }
+
+        if livePhotoEnabled && photoOutput.isLivePhotoCaptureEnabled && !photoFormat.requiresRAW {
+            settings.livePhotoMovieFileURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("GemLive-\(UUID().uuidString).mov")
+        }
+        return settings
+    }
+
+    private func finishPhotoCapture(_ result: NativePhotoCaptureResult) {
+        if let error = result.error {
+            if let url = result.livePhotoMovieURL { try? FileManager.default.removeItem(at: url) }
+            DispatchQueue.main.async {
+                self.isCapturing = false
+                self.statusMessage = error.localizedDescription
+            }
+            return
+        }
+
+        let primaryData = result.processedData ?? result.rawData
+        guard let primaryData, !primaryData.isEmpty else {
+            if let url = result.livePhotoMovieURL { try? FileManager.default.removeItem(at: url) }
+            DispatchQueue.main.async {
+                self.isCapturing = false
+                self.statusMessage = "The camera returned no image data."
+            }
+            return
+        }
+
+        let outputData: Data
+        if let processed = result.processedData,
+           let cropped = NativePhotoProcessor.crop(
+                data: processed,
+                aspect: photoAspect,
+                preferHEIF: photoFormat != .jpeg
+           ) {
+            outputData = cropped
+        } else {
+            outputData = primaryData
+        }
+        saveCapture(
+            processedData: result.processedData == nil ? nil : outputData,
+            rawData: result.rawData,
+            livePhotoMovieURL: result.livePhotoMovieURL
+        )
+    }
+
+    private func saveCapture(
+        processedData: Data?,
+        rawData: Data?,
+        livePhotoMovieURL: URL?
+    ) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] authorization in
+            guard let self else { return }
+            guard authorization == .authorized || authorization == .limited else {
+                if let livePhotoMovieURL { try? FileManager.default.removeItem(at: livePhotoMovieURL) }
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    self.statusMessage = "Allow Photos access to save your capture."
+                }
+                return
+            }
+
+            PHPhotoLibrary.shared().performChanges {
+                if let processedData {
+                    let request = PHAssetCreationRequest.forAsset()
+                    let options = PHAssetResourceCreationOptions()
+                    options.originalFilename = "GemPhotography-\(UUID().uuidString).\(self.photoFormat == .jpeg ? "jpg" : "heic")"
+                    request.addResource(with: .photo, data: processedData, options: options)
+                    if let livePhotoMovieURL,
+                       FileManager.default.fileExists(atPath: livePhotoMovieURL.path) {
+                        let videoOptions = PHAssetResourceCreationOptions()
+                        videoOptions.originalFilename = livePhotoMovieURL.lastPathComponent
+                        request.addResource(with: .pairedVideo, fileURL: livePhotoMovieURL, options: videoOptions)
+                    }
+                }
+
+                if let rawData {
+                    let rawRequest = PHAssetCreationRequest.forAsset()
+                    let rawOptions = PHAssetResourceCreationOptions()
+                    rawOptions.originalFilename = "GemPhotography-RAW-\(UUID().uuidString).dng"
+                    rawRequest.addResource(with: .photo, data: rawData, options: rawOptions)
+                }
+            } completionHandler: { [weak self] success, error in
+                if let livePhotoMovieURL { try? FileManager.default.removeItem(at: livePhotoMovieURL) }
+                guard let self else { return }
+                let imageData = processedData ?? rawData
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    if let imageData {
+                        self.latestPhoto = UIImage(data: imageData)
+                    }
+                    self.statusMessage = error?.localizedDescription ??
+                        (success ? "Saved to Photos" : "Capture could not be saved")
+                }
+            }
+        }
+    }
+
+    func toggleVideoRecording() {
+        guard captureMode == .video else {
+            statusMessage = "Select Video mode first."
+            return
+        }
+        sessionQueue.async { [weak self] in
+            guard let self, self.session.isRunning else { return }
+            if self.movieOutput.isRecording {
+                self.movieOutput.stopRecording()
+                return
+            }
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("GemVideo-\(UUID().uuidString).mov")
+            if let connection = self.movieOutput.connection(with: .video),
+               connection.isVideoStabilizationSupported {
+                connection.preferredVideoStabilizationMode = .standard
+            }
+            self.movieOutput.startRecording(to: url, recordingDelegate: self)
+            DispatchQueue.main.async {
+                self.isRecording = true
+                self.statusMessage = "Recording"
+            }
+        }
+    }
+
+    func stopVideoRecording() {
+        sessionQueue.async { [weak self] in
+            guard let self, self.movieOutput.isRecording else { return }
+            self.movieOutput.stopRecording()
+        }
+    }
+
+    private func saveVideo(at url: URL, error: Error?) {
+        guard error == nil else {
+            try? FileManager.default.removeItem(at: url)
+            DispatchQueue.main.async {
+                self.isRecording = false
+                self.statusMessage = error?.localizedDescription ?? "Video recording failed"
+            }
+            return
+        }
+
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] authorization in
+            guard let self else { return }
+            guard authorization == .authorized || authorization == .limited else {
+                try? FileManager.default.removeItem(at: url)
+                DispatchQueue.main.async {
+                    self.isRecording = false
+                    self.statusMessage = "Allow Photos access to save the video."
+                }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            } completionHandler: { success, saveError in
+                try? FileManager.default.removeItem(at: url)
+                DispatchQueue.main.async {
+                    self.isRecording = false
+                    self.statusMessage = saveError?.localizedDescription ??
+                        (success ? "Video saved to Photos" : "Video could not be saved")
+                }
+            }
+        }
+    }
+
+    func setCaptureRotationAngle(_ angle: CGFloat) {
+        guard angle.isFinite else { return }
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if let connection = self.photoOutput.connection(with: .video),
+               connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+            if let connection = self.movieOutput.connection(with: .video),
+               connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+        }
+    }
+
+    func setMirrorFrontPhotos(_ enabled: Bool) {
+        mirrorFrontPhotos = enabled
+        preferences.mirrorFrontPhotos = enabled
+        persistPreferences()
+        sessionQueue.async { [weak self] in
+            guard let self, self.currentDevice?.position == .front,
+                  let connection = self.photoOutput.connection(with: .video),
+                  connection.isVideoMirroringSupported else { return }
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = enabled
+        }
+    }
+
+    private func restorePreferences() {
+        guard let data = UserDefaults.standard.data(forKey: "GemPhotographyNative.preferences"),
+              let saved = try? JSONDecoder().decode(NativeCameraPreferences.self, from: data) else {
+            return
+        }
+        preferences = saved
+        flashMode = NativeFlashMode(rawValue: saved.flashMode) ?? .off
+        photoFormat = NativePhotoFormat(rawValue: saved.photoFormat) ?? .heif
+        photoAspect = NativePhotoAspect(rawValue: saved.photoAspect) ?? .fourThree
+        timer = NativeTimer(rawValue: saved.timerSeconds) ?? .off
+        livePhotoEnabled = saved.livePhotoEnabled
+        gridEnabled = saved.gridEnabled
+        levelEnabled = saved.levelEnabled
+        histogramEnabled = saved.histogramEnabled
+        mirrorFrontPhotos = saved.mirrorFrontPhotos
+        captureMode = NativeCaptureMode(rawValue: saved.selectedMode) ?? .photo
+        selectedMegapixels = saved.selectedMegapixels
+    }
+
+    func persistPreferences() {
+        preferences.flashMode = flashMode.rawValue
+        preferences.photoFormat = photoFormat.rawValue
+        preferences.photoAspect = photoAspect.rawValue
+        preferences.timerSeconds = timer.rawValue
+        preferences.livePhotoEnabled = livePhotoEnabled
+        preferences.gridEnabled = gridEnabled
+        preferences.levelEnabled = levelEnabled
+        preferences.histogramEnabled = histogramEnabled
+        preferences.mirrorFrontPhotos = mirrorFrontPhotos
+        preferences.selectedMode = captureMode.rawValue
+        preferences.selectedMegapixels = selectedMegapixels
+        guard let data = try? JSONEncoder().encode(preferences) else { return }
+        UserDefaults.standard.set(data, forKey: "GemPhotographyNative.preferences")
+    }
+
+    func resetPreferences() {
+        preferences = NativeCameraPreferences()
+        flashMode = .off
+        photoFormat = .heif
+        photoAspect = .fourThree
+        timer = .off
+        livePhotoEnabled = false
+        gridEnabled = false
+        levelEnabled = true
+        histogramEnabled = false
+        mirrorFrontPhotos = false
+        captureMode = .photo
+        persistPreferences()
+        if let maximum = availableMegapixels.last {
+            setMegapixels(maximum)
+        }
+        statusMessage = "Camera settings reset."
+    }
+}
+
+extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        guard histogramEnabled,
+              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        let planar = CVPixelBufferIsPlanar(pixelBuffer)
+        let base = planar
+            ? CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0)
+            : CVPixelBufferGetBaseAddress(pixelBuffer)
+        guard let base else { return }
+        let width = planar ? CVPixelBufferGetWidthOfPlane(pixelBuffer, 0) : CVPixelBufferGetWidth(pixelBuffer)
+        let height = planar ? CVPixelBufferGetHeightOfPlane(pixelBuffer, 0) : CVPixelBufferGetHeight(pixelBuffer)
+        let rowBytes = planar ? CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0) : CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        let stepX = max(1, width / 160)
+        let stepY = max(1, height / 90)
+        let range = CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        var bins = [Double](repeating: 0, count: 32)
+
+        for y in stride(from: 0, to: height, by: stepY) {
+            let row = bytes.advanced(by: y * rowBytes)
+            for x in stride(from: 0, to: width, by: stepX) {
+                let raw = Double(row[x])
+                let value = range ? min(255, max(0, (raw - 16) * 255 / 219)) : raw
+                bins[min(31, max(0, Int(value / 256 * 32)))] += 1
+            }
+        }
+        let normalized = NativeCameraPolicy.normalizedHistogram(bins)
+        DispatchQueue.main.async {
+            self.histogram = normalized
+        }
+    }
+}
+
+extension CameraCaptureService: AVCaptureFileOutputRecordingDelegate {
+    func fileOutput(
+        _ output: AVCaptureFileOutput,
+        didStartRecordingTo fileURL: URL,
+        from connections: [AVCaptureConnection]
+    ) {}
+
+    func fileOutput(
+        _ output: AVCaptureFileOutput,
+        didFinishRecordingTo outputFileURL: URL,
+        from connections: [AVCaptureConnection],
+        error: Error?
+    ) {
+        saveVideo(at: outputFileURL, error: error)
+    }
+}
+
+private enum NativeCameraError: LocalizedError {
+    case noCamera
+    case cannotAddCamera
+    case cannotAddPhotoOutput
+
+    var errorDescription: String? {
+        switch self {
+        case .noCamera: return "No compatible iPhone camera was found."
+        case .cannotAddCamera: return "The camera input could not be configured."
+        case .cannotAddPhotoOutput: return "The photo output could not be configured."
+        }
+    }
+}
+
+private struct NativePhotoCaptureResult {
+    let processedData: Data?
+    let rawData: Data?
+    let livePhotoMovieURL: URL?
+    let error: Error?
+}
+
+private final class NativePhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
+    private var processedData: Data?
+    private var rawData: Data?
+    private var livePhotoMovieURL: URL?
+    private var captureError: Error?
+    private let completion: (NativePhotoCaptureResult) -> Void
+
+    init(completion: @escaping (NativePhotoCaptureResult) -> Void) {
+        self.completion = completion
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        if let error {
+            captureError = error
+            return
+        }
+        guard let data = photo.fileDataRepresentation() else {
+            captureError = NativeCameraError.cannotAddPhotoOutput
+            return
+        }
+        if photo.isRawPhoto {
+            rawData = data
+        } else {
+            processedData = data
+        }
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishRecordingLivePhotoMovieForEventualFileAt outputFileURL: URL,
+        resolvedSettings: AVCaptureResolvedPhotoSettings
+    ) {
+        livePhotoMovieURL = outputFileURL
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
+        error: Error?
+    ) {
+        completion(NativePhotoCaptureResult(
+            processedData: processedData,
+            rawData: rawData,
+            livePhotoMovieURL: livePhotoMovieURL,
+            error: error ?? captureError
+        ))
+    }
+}
