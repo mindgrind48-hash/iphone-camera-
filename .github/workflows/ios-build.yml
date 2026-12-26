@@ -2,6 +2,16 @@ name: iOS build
 
 on:
   push:
+    branches: [main, 'feat/**']
+    paths:
+      - 'GemPhotography/**'
+      - 'GemPhotographyCore/**'
+      - 'Tests/**'
+      - 'Package.swift'
+      - 'GemPhotography.xcodeproj/**'
+      - '.github/workflows/ios-build.yml'
+      - 'README.md'
+  pull_request:
     branches: [main]
     paths:
       - 'GemPhotography/**'
@@ -35,6 +45,9 @@ jobs:
           ls /Applications | grep -i xcode || true
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Run Swift Package unit tests
+        run: swift test --package-path .
 
       - name: Run fast capture capability tests
         run: |
