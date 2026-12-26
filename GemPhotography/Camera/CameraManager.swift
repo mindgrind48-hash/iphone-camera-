@@ -70,7 +70,7 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var availableFlashModes: [String] = ["Off"]
 
     private let sessionQueue = DispatchQueue(label: "com.gemphotography.camera.session", qos: .userInitiated)
-    private let analysisQueue = DispatchQueue(label: "com.gemphotography.camera.analysis", qos: .userUserInteractive)
+    private let analysisQueue = DispatchQueue(label: "com.gemphotography.camera.analysis", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
     private var currentInput: AVCaptureDeviceInput?
