@@ -25,6 +25,10 @@ enum NativePhotoFormat: String, CaseIterable, Identifiable {
     var usesHEIF: Bool {
         self != .jpeg
     }
+
+    var rawOnly: Bool {
+        self == .bayerRAW || self == .appleProRAW
+    }
 }
 
 enum NativeFlashMode: String, CaseIterable, Identifiable {
