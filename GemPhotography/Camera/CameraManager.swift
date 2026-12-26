@@ -57,6 +57,9 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isoRange: ClosedRange<Double> = 25...1600
     @Published var shutterRange: ClosedRange<Double> = (1.0 / 8000.0)...(1.0 / 2.0)
     @Published var manualExposureEnabled = false
+    @Published var exposureBias: Double = 0
+    @Published var exposureBiasRange: ClosedRange<Double> = -2...2
+    @Published var exposureLocked = false
     @Published var whiteBalanceKelvin: Double = 5600
     @Published var whiteBalanceTint: Double = 0
     @Published var manualWhiteBalanceEnabled = false
@@ -226,6 +229,9 @@ final class CameraManager: NSObject, ObservableObject {
         let maxISO = Double(device.activeFormat.maxISO)
         let minShutter = device.activeFormat.minExposureDuration.seconds
         let maxShutter = device.activeFormat.maxExposureDuration.seconds
+        let minBias = Double(device.minExposureTargetBias)
+        let maxBias = Double(device.maxExposureTargetBias)
+        let currentBias = Double(device.exposureTargetBias)
 
         DispatchQueue.main.async {
             self.isFrontCamera = device.position == .front
@@ -242,6 +248,9 @@ final class CameraManager: NSObject, ObservableObject {
                 upper: self.shutterRange.upperBound
             )
             self.manualExposureEnabled = device.exposureMode == .custom
+            self.exposureBiasRange = minBias...maxBias
+            self.exposureBias = CapturePolicy.clamp(currentBias, lower: minBias, upper: maxBias)
+            self.exposureLocked = device.exposureMode == .locked
             self.focusPosition = Double(device.lensPosition)
             self.manualFocusEnabled = device.focusMode == .locked
             self.availableCaptureModes = modes
@@ -388,6 +397,40 @@ final class CameraManager: NSObject, ObservableObject {
         flashEnabled.toggle()
     }
 
+    func setExposureBias(_ value: Double) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice,
+                  device.exposureMode != .custom,
+                  !self.exposureLocked else { return }
+            let safe = CapturePolicy.clamp(
+                value,
+                lower: Double(device.minExposureTargetBias),
+                upper: Double(device.maxExposureTargetBias)
+            )
+            device.setExposureTargetBias(Float(safe), completionHandler: nil)
+            DispatchQueue.main.async { self.exposureBias = safe }
+        }
+    }
+
+    func setExposureLock(_ locked: Bool) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice,
+                  device.isExposureModeSupported(locked ? .locked : .continuousAutoExposure) else { return }
+            do {
+                try device.lockForConfiguration()
+                device.exposureMode = locked ? .locked : .continuousAutoExposure
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.exposureLocked = locked
+                    if locked { self.statusMessage = "Auto exposure locked" }
+                    else { self.statusMessage = "Auto exposure active" }
+                }
+            } catch {
+                DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
+            }
+        }
+    }
+
     func setManualISO(_ value: Double) {
         applyManualExposure(iso: value, shutter: manualShutter)
     }
@@ -431,7 +474,10 @@ final class CameraManager: NSObject, ObservableObject {
                     device.exposureMode = .continuousAutoExposure
                 }
                 device.unlockForConfiguration()
-                DispatchQueue.main.async { self.manualExposureEnabled = false }
+                DispatchQueue.main.async {
+                    self.manualExposureEnabled = false
+                    self.exposureLocked = false
+                }
             } catch {
                 DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
             }
