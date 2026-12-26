@@ -1448,7 +1448,16 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
             let chromaRow = chromaBytes.map { $0.advanced(by: (y / 2) * chromaRowBytes) }
 
             for x in stride(from: 0, to: width, by: stepX) {
-                let rawLuma = Double(lumaRow[x])
+                let rawLuma: Double
+                if isBGRA {
+                    let pixelOffset = x * 4
+                    let blue = Double(lumaRow[pixelOffset])
+                    let green = Double(lumaRow[pixelOffset + 1])
+                    let red = Double(lumaRow[pixelOffset + 2])
+                    rawLuma = 0.0722 * blue + 0.7152 * green + 0.2126 * red
+                } else {
+                    rawLuma = Double(lumaRow[x])
+                }
                 let luminance = isVideoRange
                     ? max(0, min(255, (rawLuma - 16) * 255 / 219))
                     : rawLuma
