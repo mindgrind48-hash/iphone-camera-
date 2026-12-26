@@ -70,6 +70,7 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var histogramEnabled = true
     @Published var adjustments = PhotoAdjustments()
     @Published var beauty = BeautySettings()
+    @Published var savedPresets: [PhotoPreset] = PhotoPresetStorage.load()
     @Published var availableFlashModes: [String] = ["Off"]
 
     private let sessionQueue = DispatchQueue(label: "com.gemphotography.camera.session", qos: .userInitiated)
@@ -557,6 +558,35 @@ final class CameraManager: NSObject, ObservableObject {
                 DispatchQueue.main.async { self.statusMessage = error.localizedDescription }
             }
         }
+    }
+
+    func savePreset(named name: String) {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else {
+            statusMessage = "Enter a name for this preset."
+            return
+        }
+        let preset = PhotoPreset(
+            name: cleanName,
+            adjustments: adjustments,
+            beauty: beauty
+        )
+        savedPresets.removeAll { $0.name.localizedCaseInsensitiveCompare(cleanName) == .orderedSame }
+        savedPresets.insert(preset, at: 0)
+        PhotoPresetStorage.save(savedPresets)
+        statusMessage = "Saved preset: \(cleanName)"
+    }
+
+    func applyPreset(_ preset: PhotoPreset) {
+        adjustments = preset.adjustments
+        beauty = preset.beauty
+        statusMessage = "Applied preset: \(preset.name)"
+    }
+
+    func deletePreset(_ preset: PhotoPreset) {
+        savedPresets.removeAll { $0.id == preset.id }
+        PhotoPresetStorage.save(savedPresets)
+        statusMessage = "Deleted preset: \(preset.name)"
     }
 
     func updateAdjustments(_ update: (inout PhotoAdjustments) -> Void) {
