@@ -23,6 +23,7 @@ The preview is an AVCaptureVideoPreviewLayer connected to the same AVCaptureSess
 - Grid, level indicator, luminance histogram, photo timer, preserved camera settings and reset.
 - 4K video recording through AVCaptureMovieFileOutput when supported by the active capture device/session.
 - Photos picker entry point and recent-capture thumbnail.
+- Local Vision/Core Image still-photo effects: face-contour Soft Skin, texture-preservation control, blemish softening, Glow, Film grain, and colour looks. When enabled, the app saves the unmodified processed original and a separately processed copy.
 
 ## Hardware truth for iPhone 17 Pro Max
 
