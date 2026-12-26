@@ -248,7 +248,6 @@ enum PhotoProcessor {
         let request = VNGeneratePersonSegmentationRequest()
         request.qualityLevel = .accurate
         request.outputPixelFormat = kCVPixelFormatType_OneComponent8
-        request.imageCropAndScaleOption = .scaleFill
 
         let handler = VNImageRequestHandler(ciImage: image, options: [:])
         do {
