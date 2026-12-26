@@ -3,79 +3,61 @@ name: iOS build
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+    paths:
+      - 'GemPhotography/**'
+      - 'GemPhotography.xcodeproj/**'
+      - '.github/workflows/ios-build.yml'
+      - 'README.md'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: gem-photography-ios-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  intel-compatibility:
-    name: Intel compatibility (macOS 26 / Xcode 26.6)
+  build:
+    name: iPhone device build (Intel / Xcode 26.6)
     runs-on: macos-26-intel
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Select Xcode 26.6
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
-
-      - name: Verify Intel runner and Xcode
+      - name: Show runner and Xcode
         run: |
           echo "Runner architecture: $(uname -m)"
           test "$(uname -m)" = "x86_64"
+          ls /Applications | grep -i xcode || true
           xcodebuild -version
-          xcodebuild -showsdks
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: List project schemes
         run: xcodebuild -project GemPhotography.xcodeproj -list
 
-      - name: Build with Intel compatibility toolchain
+      - name: Build for physical iPhone (unsigned)
         run: |
-          xcodebuild \
-            -project GemPhotography.xcodeproj \
-            -scheme GemPhotography \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/IntelDerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          set -o pipefail
+          xcodebuild -project GemPhotography.xcodeproj -scheme GemPhotography \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | tail -n 100
 
-  ios-27-3-sdk:
-    name: iOS 27.3 SDK build (Apple Silicon)
-    runs-on: xcode-27
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Select Xcode 27.3
-        run: sudo xcode-select -s /Applications/Xcode_27.3.app
-
-      - name: Verify Apple Silicon runner, Xcode and iOS 27.3 SDK
-        shell: bash
+      - name: Package unsigned IPA
         run: |
-          echo "Runner architecture: $(uname -m)"
-          test "$(uname -m)" = "arm64"
-          xcodebuild -version
-          SDK_LIST="$(xcodebuild -showsdks)"
-          echo "$SDK_LIST"
-          grep -F "iOS 27.3" <<< "$SDK_LIST"
-          xcodebuild -version -sdk iphonesimulator27.3
+          set -euo pipefail
+          rm -rf Payload GemPhotography-unsigned.ipa
+          mkdir Payload
+          test -d build/Build/Products/Release-iphoneos/GemPhotography.app
+          cp -R build/Build/Products/Release-iphoneos/GemPhotography.app Payload/
+          zip -qr GemPhotography-unsigned.ipa Payload
+          shasum -a 256 GemPhotography-unsigned.ipa
 
-      - name: List project schemes
-        run: xcodebuild -project GemPhotography.xcodeproj -list
-
-      - name: Build against iOS 27.3 Simulator SDK
-        run: |
-          xcodebuild \
-            -project GemPhotography.xcodeproj \
-            -scheme GemPhotography \
-            -sdk iphonesimulator27.3 \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/iOS27DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: GemPhotography-unsigned-ipa
+          path: GemPhotography-unsigned.ipa
+          if-no-files-found: error
