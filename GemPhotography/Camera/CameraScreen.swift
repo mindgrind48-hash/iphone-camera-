@@ -206,6 +206,7 @@ struct CameraScreen: View {
 
             Menu {
                 Button("Capture now") { camera.capturePhoto() }
+                Button("5-shot burst") { camera.captureBurst(count: 5) }
                 Button("3-second timer") { camera.capturePhoto(after: 3) }
                 Button("5-second timer") { camera.capturePhoto(after: 5) }
                 Button("10-second timer") { camera.capturePhoto(after: 10) }
