@@ -1,0 +1,129 @@
+import AVFoundation
+import SwiftUI
+import UIKit
+
+struct NativeCameraPreview: UIViewRepresentable {
+    @ObservedObject var camera: CameraCaptureService
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(camera: camera)
+    }
+
+    func makeUIView(context: Context) -> NativePreviewView {
+        let view = NativePreviewView()
+        view.previewLayer.session = camera.session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        context.coordinator.bind(device: camera.activeDevice, previewLayer: view.previewLayer)
+        context.coordinator.updateMirroring(
+            isFrontCamera: camera.isFrontCamera,
+            mirrorFrontPhotos: camera.mirrorFrontPhotos,
+            previewLayer: view.previewLayer
+        )
+
+        let tap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleTap(_:))
+        )
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ uiView: NativePreviewView, context: Context) {
+        if uiView.previewLayer.session !== camera.session {
+            uiView.previewLayer.session = camera.session
+        }
+        context.coordinator.bind(device: camera.activeDevice, previewLayer: uiView.previewLayer)
+        context.coordinator.updateMirroring(
+            isFrontCamera: camera.isFrontCamera,
+            mirrorFrontPhotos: camera.mirrorFrontPhotos,
+            previewLayer: uiView.previewLayer
+        )
+    }
+
+    static func dismantleUIView(_ uiView: NativePreviewView, coordinator: Coordinator) {
+        coordinator.invalidate()
+    }
+
+    final class Coordinator: NSObject {
+        private weak var camera: CameraCaptureService?
+        private weak var previewLayer: AVCaptureVideoPreviewLayer?
+        private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+        private var previewAngleObservation: NSKeyValueObservation?
+        private var captureAngleObservation: NSKeyValueObservation?
+        private var observedDeviceID: String?
+
+        init(camera: CameraCaptureService) {
+            self.camera = camera
+        }
+
+        func bind(device: AVCaptureDevice?, previewLayer: AVCaptureVideoPreviewLayer) {
+            self.previewLayer = previewLayer
+            guard let device, device.uniqueID != observedDeviceID else { return }
+
+            previewAngleObservation?.invalidate()
+            captureAngleObservation?.invalidate()
+            observedDeviceID = device.uniqueID
+
+            let coordinator = AVCaptureDevice.RotationCoordinator(
+                device: device,
+                previewLayer: previewLayer
+            )
+            rotationCoordinator = coordinator
+
+            previewAngleObservation = coordinator.observe(
+                \.videoRotationAngleForHorizonLevelPreview,
+                options: [.initial, .new]
+            ) { [weak previewLayer] rotation, _ in
+                let angle = rotation.videoRotationAngleForHorizonLevelPreview
+                DispatchQueue.main.async {
+                    guard let connection = previewLayer?.connection,
+                          connection.isVideoRotationAngleSupported(angle) else { return }
+                    connection.videoRotationAngle = angle
+                }
+            }
+
+            captureAngleObservation = coordinator.observe(
+                \.videoRotationAngleForHorizonLevelCapture,
+                options: [.initial, .new]
+            ) { [weak camera] rotation, _ in
+                camera?.setCaptureRotationAngle(rotation.videoRotationAngleForHorizonLevelCapture)
+            }
+        }
+
+        func updateMirroring(
+            isFrontCamera: Bool,
+            mirrorFrontPhotos: Bool,
+            previewLayer: AVCaptureVideoPreviewLayer
+        ) {
+            guard let connection = previewLayer.connection,
+                  connection.isVideoMirroringSupported else { return }
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = isFrontCamera
+            camera?.setMirrorFrontPhotos(mirrorFrontPhotos)
+        }
+
+        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+            guard let previewLayer, let camera else { return }
+            let layerPoint = recognizer.location(in: previewLayer)
+            let devicePoint = previewLayer.captureDevicePointConverted(fromLayerPoint: layerPoint)
+            camera.focusAndExpose(at: devicePoint)
+        }
+
+        func invalidate() {
+            previewAngleObservation?.invalidate()
+            captureAngleObservation?.invalidate()
+            rotationCoordinator = nil
+            observedDeviceID = nil
+        }
+    }
+}
+
+final class NativePreviewView: UIView {
+    override class var layerClass: AnyClass {
+        AVCaptureVideoPreviewLayer.self
+    }
+
+    var previewLayer: AVCaptureVideoPreviewLayer {
+        layer as! AVCaptureVideoPreviewLayer
+    }
+}
