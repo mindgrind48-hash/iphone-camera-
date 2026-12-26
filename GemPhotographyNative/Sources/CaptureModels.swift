@@ -107,4 +107,36 @@ struct NativeCameraPreferences: Codable {
     var videoFrameRate: Int? = nil
     var videoResolution: String? = nil
     var burstCount: Int? = nil
+    var photoEffects: NativePhotoEffects? = nil
+}
+
+enum NativePhotoLook: String, CaseIterable, Identifiable, Codable {
+    case standard = "Standard"
+    case softSkin = "Soft Skin"
+    case glow = "Glow"
+    case film = "Film"
+    case vivid = "Vivid"
+    case warm = "Warm"
+    case cool = "Cool"
+    case mono = "Mono"
+    case noir = "Noir"
+
+    var id: String { rawValue }
+}
+
+struct NativePhotoEffects: Codable {
+    var look: NativePhotoLook = .standard
+    var skinSmoothing: Double = 0
+    var texturePreservation: Double = 0.82
+    var blemishSoftening: Double = 0
+    var glowIntensity: Double = 0
+    var grainIntensity: Double = 0
+
+    var isActive: Bool {
+        look != .standard ||
+        skinSmoothing > 0.001 ||
+        blemishSoftening > 0.001 ||
+        glowIntensity > 0.001 ||
+        grainIntensity > 0.001
+    }
 }
