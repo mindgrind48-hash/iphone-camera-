@@ -46,6 +46,24 @@ struct CapturePolicySmokeTests {
         check("Lower clamp works", CapturePolicy.clamp(-5, lower: 0, upper: 1) == 0)
         check("Upper clamp works", CapturePolicy.clamp(5, lower: 0, upper: 1) == 1)
         check("Non-finite values are made safe", CapturePolicy.clamp(.infinity, lower: 0, upper: 1) == 0)
+        check("Effect strength clamps to 0...1", CapturePolicy.normalizedEffectStrength(1.7) == 1)
+        let graySample = CapturePolicy.yCbCrToRGB(
+            y: 125.5, cb: 128, cr: 128, matrix: "ITU_R_709_2", isVideoRange: true
+        )
+        check("YCbCr video-range neutral sample converts to gray", abs(graySample.red - 0.5) < 0.000001 && abs(graySample.green - 0.5) < 0.000001 && abs(graySample.blue - 0.5) < 0.000001)
+        check("Zebra threshold has a safe lower bound", CapturePolicy.previewZebraThreshold(0.1) == 0.65)
+        check("Zebra threshold has a safe upper bound", CapturePolicy.previewZebraThreshold(1.2) == 0.995)
+        check("Focus-peaking strength clamps to 0...1", CapturePolicy.previewAssistStrength(1.5) == 1)
+        check("Negative effect strength clamps to zero", CapturePolicy.normalizedEffectStrength(-0.4) == 0)
+        check("Texture preservation reduces smoothing strength", CapturePolicy.effectiveSkinSmoothing(smoothing: 1, texturePreservation: 1) < CapturePolicy.effectiveSkinSmoothing(smoothing: 1, texturePreservation: 0))
+        check("Preview scaling preserves small frames", CapturePolicy.previewScale(width: 1280, height: 720) == 1)
+        check("Preview scaling caps large frames at 1920", abs(CapturePolicy.previewScale(width: 4032, height: 3024) - (1920.0 / 4032.0)) < 0.000001)
+        check("Face detection starts on the first frame", CapturePolicy.shouldRefreshFaceMask(frameNumber: 1))
+        check("Face detection refreshes at the configured interval", CapturePolicy.shouldRefreshFaceMask(frameNumber: 16, interval: 8))
+        check("Face detection skips intermediate frames", !CapturePolicy.shouldRefreshFaceMask(frameNumber: 15, interval: 8))
+        check("Face mask refreshes when effects become active", CapturePolicy.shouldInvalidateFaceMask(previouslyNeeded: false, currentlyNeeded: true))
+        check("Face mask clears when all face effects turn off", CapturePolicy.shouldInvalidateFaceMask(previouslyNeeded: true, currentlyNeeded: false))
+        check("Face mask does not refresh on every slider tick", !CapturePolicy.shouldInvalidateFaceMask(previouslyNeeded: true, currentlyNeeded: true))
 
         let sizes = CapturePolicy.sortedResolutions([
             PhotoSizeOption(width: 4032, height: 3024),

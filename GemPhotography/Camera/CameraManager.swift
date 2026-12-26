@@ -50,6 +50,8 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var supportsVirtualFusion = false
     @Published var selectedResolutionMegapixels = 0
     @Published var currentMaximumZoom: CGFloat = 15
+    @Published var previewFPS: Double = 0
+    @Published var previewFrameDrops = 0
     @Published var maxBracketedCapturePhotoCount = 0
     @Published var zoomFactor: CGFloat = 1
     @Published var availableLenses: [CameraLens] = []
@@ -76,8 +78,13 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var focusPosition: Double = 0.5
     @Published var manualFocusEnabled = false
     @Published var histogram: [Double] = Array(repeating: 0, count: 32)
+    @Published var redHistogram: [Double] = Array(repeating: 0, count: 32)
+    @Published var greenHistogram: [Double] = Array(repeating: 0, count: 32)
+    @Published var blueHistogram: [Double] = Array(repeating: 0, count: 32)
     @Published var highlightPercent: Double = 0
     @Published var histogramEnabled = true
+    @Published var rgbHistogramEnabled = false
+    @Published var rgbHistogramAvailable = false
     @Published var adjustments = PhotoAdjustments()
     @Published var beauty = BeautySettings()
     @Published var savedPresets: [PhotoPreset] = PhotoPresetStorage.load()
@@ -87,6 +94,7 @@ final class CameraManager: NSObject, ObservableObject {
     private let analysisQueue = DispatchQueue(label: "com.gemphotography.camera.analysis", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
+    let livePreviewProcessor = LivePreviewProcessor()
     private var currentInput: AVCaptureDeviceInput?
     private var currentDevice: AVCaptureDevice?
     private var rearDevices: [AVCaptureDevice] = []
@@ -179,8 +187,9 @@ final class CameraManager: NSObject, ObservableObject {
         }
 
         videoOutput.alwaysDiscardsLateVideoFrames = true
+        // Use a native bi-planar camera format; avoid per-frame BGRA conversion and bandwidth.
         videoOutput.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         ]
         if session.canAddOutput(videoOutput) {
             session.addOutput(videoOutput)
@@ -189,6 +198,7 @@ final class CameraManager: NSObject, ObservableObject {
 
         currentInput = input
         currentDevice = device
+        configureVideoOutputConnection(for: device)
         rearDevices = Self.discoverRearCameras()
         selectedDimensions = Self.largestPhotoDimensions(for: device)
         if let selectedDimensions {
@@ -204,6 +214,17 @@ final class CameraManager: NSObject, ObservableObject {
 
         didConfigureSession = true
         publishCapabilities(for: device)
+    }
+
+    private func configureVideoOutputConnection(for device: AVCaptureDevice) {
+        guard let connection = videoOutput.connection(with: .video) else { return }
+        if connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = device.position == .front
+        }
     }
 
     private static func defaultBackCamera() -> AVCaptureDevice? {
@@ -336,6 +357,13 @@ final class CameraManager: NSObject, ObservableObject {
             flashMode = flash
             flashEnabled = flash == .on
         }
+        if let savedAdjustments = preferences.photoAdjustments {
+            adjustments = savedAdjustments
+        }
+        if let savedBeauty = preferences.beautySettings {
+            beauty = savedBeauty
+        }
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
         if let resolution = availableResolutions.first(where: {
             $0.megapixels == preferences.resolutionMegapixels
         }) ?? availableResolutions.last {
@@ -350,6 +378,12 @@ final class CameraManager: NSObject, ObservableObject {
         fusionMode = VirtualFusionMode(rawValue: preferences.fusionMode) ?? .automatic
     }
 
+    func recordPreviewRenderFPS(_ fps: Double) {
+        DispatchQueue.main.async {
+            self.previewFPS = max(0, fps)
+        }
+    }
+
     func persistCameraSettings() {
         CameraPreferencesStorage.save(CameraPreferences(
             captureMode: captureMode.rawValue,
@@ -359,7 +393,9 @@ final class CameraManager: NSObject, ObservableObject {
             histogramEnabled: histogramEnabled,
             gridEnabled: gridEnabled,
             qualityPriority: capturePriority.rawValue,
-            fusionMode: fusionMode.rawValue
+            fusionMode: fusionMode.rawValue,
+            photoAdjustments: adjustments,
+            beautySettings: beauty
         ))
     }
 
@@ -376,6 +412,9 @@ final class CameraManager: NSObject, ObservableObject {
         gridEnabled = false
         capturePriority = .maximum
         fusionMode = .automatic
+        adjustments = PhotoAdjustments()
+        beauty = BeautySettings()
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
         if availableCaptureModes.contains(.heif) { setCaptureMode(.heif) }
         if let maximum = availableResolutions.last { setResolution(id: maximum.id) }
         useAutomaticExposure()
@@ -477,6 +516,8 @@ final class CameraManager: NSObject, ObservableObject {
             session.addInput(newInput)
             currentInput = newInput
             currentDevice = device
+            livePreviewProcessor.invalidateFaceMask()
+            configureVideoOutputConnection(for: device)
             selectedDimensions = Self.largestPhotoDimensions(for: device)
             if let selectedDimensions {
                 photoOutput.maxPhotoDimensions = selectedDimensions
@@ -806,6 +847,8 @@ final class CameraManager: NSObject, ObservableObject {
         adjustments.customLUTData = cube.data
         adjustments.customLUTDimension = cube.dimension
         adjustments.customLUTName = name
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         statusMessage = "Imported LUT: \(name)"
     }
 
@@ -813,6 +856,8 @@ final class CameraManager: NSObject, ObservableObject {
         adjustments.customLUTData = nil
         adjustments.customLUTDimension = nil
         adjustments.customLUTName = nil
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         statusMessage = "Custom LUT removed."
     }
 
@@ -836,6 +881,8 @@ final class CameraManager: NSObject, ObservableObject {
     func applyPreset(_ preset: PhotoPreset) {
         adjustments = preset.adjustments
         beauty = preset.beauty
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         statusMessage = "Applied preset: \(preset.name)"
     }
 
@@ -847,10 +894,14 @@ final class CameraManager: NSObject, ObservableObject {
 
     func updateAdjustments(_ update: (inout PhotoAdjustments) -> Void) {
         update(&adjustments)
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
     }
 
     func updateBeauty(_ update: (inout BeautySettings) -> Void) {
         update(&beauty)
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
     }
 
     func captureExposureBracket() {
@@ -1165,7 +1216,10 @@ final class CameraManager: NSObject, ObservableObject {
 
         let processed = bundle.processedData
         let outputFileExtension = mode.usesHEIF ? "heic" : "jpg"
-        let edited = processed.flatMap {
+        // A DNG may be rendered to a separate companion for preview/editing,
+        // but the original RAW bytes are always saved independently and untouched.
+        let renderSource = processed ?? bundle.rawData
+        let edited = renderSource.flatMap {
             PhotoProcessor.render(
                 data: $0,
                 adjustments: adjustments,
@@ -1186,7 +1240,7 @@ final class CameraManager: NSObject, ObservableObject {
                 self.isCapturing = false
                 self.latestOriginalData = source
                 self.latestRawData = bundle.rawData
-                self.latestProcessedData = processed
+                self.latestProcessedData = processed ?? bundle.rawData
                 self.latestOutputIsHEIF = mode.usesHEIF
                 if let displayData = edited ?? processed {
                     self.latestPhoto = UIImage(data: displayData)
@@ -1316,6 +1370,8 @@ final class CameraManager: NSObject, ObservableObject {
     func resetEditing() {
         adjustments = PhotoAdjustments()
         beauty = BeautySettings()
+        livePreviewProcessor.update(adjustments: adjustments, beauty: beauty)
+        persistCameraSettings()
         if let data = latestProcessedData, let image = UIImage(data: data) {
             latestPhoto = image
         }
@@ -1328,44 +1384,148 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        guard histogramEnabled,
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+
+        // This is the actual per-frame live image path. It consumes one frame and
+        // publishes one latest result; it never queues unbounded image work.
+        livePreviewProcessor.process(pixelBuffer: pixelBuffer)
+
+        guard histogramEnabled else { return }
         analysisFrameCount += 1
         guard analysisFrameCount % 5 == 0 else { return }
+
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
 
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
-        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let planar = CVPixelBufferIsPlanar(pixelBuffer)
+        let planeCount = planar ? CVPixelBufferGetPlaneCount(pixelBuffer) : 0
+        let isBiPlanar420 = planeCount >= 2 &&
+            (pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+             pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        let isBGRA = !planar && pixelFormat == kCVPixelFormatType_32BGRA
+        let supportsRGB = isBiPlanar420 || isBGRA
+
+        let lumaBase = planar
+            ? CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0)
+            : CVPixelBufferGetBaseAddress(pixelBuffer)
+        guard let lumaBase else { return }
+
+        let width = planar ? CVPixelBufferGetWidthOfPlane(pixelBuffer, 0) : CVPixelBufferGetWidth(pixelBuffer)
+        let height = planar ? CVPixelBufferGetHeightOfPlane(pixelBuffer, 0) : CVPixelBufferGetHeight(pixelBuffer)
+        let lumaRowBytes = planar ? CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0) : CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let lumaBytes = lumaBase.assumingMemoryBound(to: UInt8.self)
         let stepX = max(1, width / 160)
         let stepY = max(1, height / 90)
-        var bins = [Double](repeating: 0, count: 32)
+        let isVideoRange = pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+
+        var chromaBytes: UnsafeMutablePointer<UInt8>?
+        var chromaRowBytes = 0
+        var chromaWidth = 0
+        if isBiPlanar420,
+           let chromaBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1) {
+            chromaBytes = chromaBase.assumingMemoryBound(to: UInt8.self)
+            chromaRowBytes = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
+            chromaWidth = CVPixelBufferGetWidthOfPlane(pixelBuffer, 1)
+        }
+
+        let matrixName = (CMGetAttachment(
+            sampleBuffer,
+            key: kCVImageBufferYCbCrMatrixKey,
+            attachmentModeOut: nil
+        ) as? String) ?? "ITU_R_709_2"
+
+        var lumaBins = [Double](repeating: 0, count: 32)
+        var redBins = [Double](repeating: 0, count: 32)
+        var greenBins = [Double](repeating: 0, count: 32)
+        var blueBins = [Double](repeating: 0, count: 32)
         var sampleCount = 0.0
+        var rgbSampleCount = 0.0
         var clipped = 0.0
 
         for y in stride(from: 0, to: height, by: stepY) {
-            let row = bytes.advanced(by: y * rowBytes)
+            let lumaRow = lumaBytes.advanced(by: y * lumaRowBytes)
+            let chromaRow = chromaBytes.map { $0.advanced(by: (y / 2) * chromaRowBytes) }
+
             for x in stride(from: 0, to: width, by: stepX) {
-                let pixel = row.advanced(by: x * 4)
-                let blue = Double(pixel[0])
-                let green = Double(pixel[1])
-                let red = Double(pixel[2])
-                let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-                let index = min(31, Int(luminance / 256.0 * 32.0))
-                bins[index] += 1
+                let rawLuma: Double
+                if isBGRA {
+                    let pixelOffset = x * 4
+                    let blue = Double(lumaRow[pixelOffset])
+                    let green = Double(lumaRow[pixelOffset + 1])
+                    let red = Double(lumaRow[pixelOffset + 2])
+                    rawLuma = 0.0722 * blue + 0.7152 * green + 0.2126 * red
+                } else {
+                    rawLuma = Double(lumaRow[x])
+                }
+                let luminance = isVideoRange
+                    ? max(0, min(255, (rawLuma - 16) * 255 / 219))
+                    : rawLuma
+                let lumaIndex = min(31, Int(luminance / 256.0 * 32.0))
+                lumaBins[lumaIndex] += 1
                 sampleCount += 1
                 if luminance >= 248 { clipped += 1 }
+
+                guard rgbHistogramEnabled, supportsRGB else { continue }
+
+                let rgb: (red: Double, green: Double, blue: Double)
+                if isBiPlanar420,
+                   let chromaRow,
+                   (x / 2) * 2 + 1 < chromaWidth * 2 {
+                    let chromaOffset = (x / 2) * 2
+                    let cb = Double(chromaRow[chromaOffset])
+                    let cr = Double(chromaRow[chromaOffset + 1])
+                    rgb = CapturePolicy.yCbCrToRGB(
+                        y: rawLuma,
+                        cb: cb,
+                        cr: cr,
+                        matrix: matrixName,
+                        isVideoRange: isVideoRange
+                    )
+                } else if isBGRA {
+                    let pixelOffset = x * 4
+                    let blue = Double(lumaRow[pixelOffset]) / 255
+                    let green = Double(lumaRow[pixelOffset + 1]) / 255
+                    let red = Double(lumaRow[pixelOffset + 2]) / 255
+                    rgb = (red: red, green: green, blue: blue)
+                } else {
+                    continue
+                }
+
+                redBins[min(31, Int(rgb.red * 32))] += 1
+                greenBins[min(31, Int(rgb.green * 32))] += 1
+                blueBins[min(31, Int(rgb.blue * 32))] += 1
+                rgbSampleCount += 1
             }
         }
+
         guard sampleCount > 0 else { return }
-        let normalized = bins.map { $0 / sampleCount }
+        let normalizedLuma = lumaBins.map { $0 / sampleCount }
+        let normalizedRed = rgbSampleCount > 0 ? redBins.map { $0 / rgbSampleCount } : nil
+        let normalizedGreen = rgbSampleCount > 0 ? greenBins.map { $0 / rgbSampleCount } : nil
+        let normalizedBlue = rgbSampleCount > 0 ? blueBins.map { $0 / rgbSampleCount } : nil
         let highlight = clipped / sampleCount * 100
+        let rgbAvailable = normalizedRed != nil
+
         DispatchQueue.main.async {
-            self.histogram = normalized
+            self.histogram = normalizedLuma
             self.highlightPercent = highlight
+            self.rgbHistogramAvailable = rgbAvailable
+            if let normalizedRed, let normalizedGreen, let normalizedBlue {
+                self.redHistogram = normalizedRed
+                self.greenHistogram = normalizedGreen
+                self.blueHistogram = normalizedBlue
+            }
+        }
+    }
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didDrop sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        DispatchQueue.main.async {
+            self.previewFrameDrops += 1
         }
     }
 }
