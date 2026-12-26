@@ -209,6 +209,11 @@ struct CameraScreen: View {
                 Button("3-second timer") { camera.capturePhoto(after: 3) }
                 Button("5-second timer") { camera.capturePhoto(after: 5) }
                 Button("10-second timer") { camera.capturePhoto(after: 10) }
+                Divider()
+                Button("3-shot exposure bracket (-2 / 0 / +2 EV)") {
+                    camera.captureExposureBracket()
+                }
+                .disabled(camera.maxBracketedCapturePhotoCount < 3)
             } label: {
                 Image(systemName: "timer")
                     .font(.system(size: 21, weight: .semibold))
