@@ -206,16 +206,22 @@ final class CameraManager: NSObject, ObservableObject {
         let hasProRAW = photoOutput.isAppleProRAWEnabled &&
             rawTypes.contains { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }
         let codecs = photoOutput.availablePhotoCodecTypes
-        var modes: [CaptureMode] = []
-        if codecs.contains(.hevc) { modes.append(.heif) }
-        if codecs.contains(.jpeg) { modes.append(.jpeg) }
-        if hasBayer { modes.append(.bayerRAW) }
-        if hasProRAW { modes.append(.appleProRAW) }
-        if (hasBayer || hasProRAW), codecs.contains(.hevc) { modes.append(.rawPlusHEIF) }
+        let supportedNames = Set(CapturePolicy.availableModeNames(
+            supportsHEIF: codecs.contains(.hevc),
+            supportsJPEG: codecs.contains(.jpeg),
+            supportsBayerRAW: hasBayer,
+            supportsProRAW: hasProRAW
+        ))
+        let modes = CaptureMode.allCases.filter { supportedNames.contains($0.rawValue) }
 
-        let dimensions = device.activeFormat.supportedMaxPhotoDimensions
-            .map { PhotoResolution(width: $0.width, height: $0.height) }
-            .sorted { Int64($0.width) * Int64($0.height) < Int64($1.width) * Int64($1.height) }
+        let dimensionOptions = CapturePolicy.sortedResolutions(
+            device.activeFormat.supportedMaxPhotoDimensions.map {
+                PhotoSizeOption(width: Int($0.width), height: Int($0.height))
+            }
+        )
+        let dimensions = dimensionOptions.map {
+            PhotoResolution(width: Int32($0.width), height: Int32($0.height))
+        }
         let minISO = Double(device.activeFormat.minISO)
         let maxISO = Double(device.activeFormat.maxISO)
         let minShutter = device.activeFormat.minExposureDuration.seconds
@@ -229,8 +235,12 @@ final class CameraManager: NSObject, ObservableObject {
             self.zoomFactor = device.videoZoomFactor
             self.isoRange = minISO...maxISO
             self.shutterRange = min(minShutter, maxShutter)...max(minShutter, maxShutter)
-            self.manualISO = min(max(Double(device.iso), minISO), maxISO)
-            self.manualShutter = min(max(device.exposureDuration.seconds, self.shutterRange.lowerBound), self.shutterRange.upperBound)
+            self.manualISO = CapturePolicy.clamp(Double(device.iso), lower: minISO, upper: maxISO)
+            self.manualShutter = CapturePolicy.clamp(
+                device.exposureDuration.seconds,
+                lower: self.shutterRange.lowerBound,
+                upper: self.shutterRange.upperBound
+            )
             self.manualExposureEnabled = device.exposureMode == .custom
             self.focusPosition = Double(device.lensPosition)
             self.manualFocusEnabled = device.focusMode == .locked
