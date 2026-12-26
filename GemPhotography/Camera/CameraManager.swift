@@ -78,8 +78,13 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var focusPosition: Double = 0.5
     @Published var manualFocusEnabled = false
     @Published var histogram: [Double] = Array(repeating: 0, count: 32)
+    @Published var redHistogram: [Double] = Array(repeating: 0, count: 32)
+    @Published var greenHistogram: [Double] = Array(repeating: 0, count: 32)
+    @Published var blueHistogram: [Double] = Array(repeating: 0, count: 32)
     @Published var highlightPercent: Double = 0
     @Published var histogramEnabled = true
+    @Published var rgbHistogramEnabled = false
+    @Published var rgbHistogramAvailable = false
     @Published var adjustments = PhotoAdjustments()
     @Published var beauty = BeautySettings()
     @Published var savedPresets: [PhotoPreset] = PhotoPresetStorage.load()
@@ -1392,45 +1397,116 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
         let planar = CVPixelBufferIsPlanar(pixelBuffer)
-        let baseAddress = planar
+        let planeCount = planar ? CVPixelBufferGetPlaneCount(pixelBuffer) : 0
+        let isBiPlanar420 = planeCount >= 2 &&
+            (pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+             pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        let isBGRA = !planar && pixelFormat == kCVPixelFormatType_32BGRA
+        let supportsRGB = isBiPlanar420 || isBGRA
+
+        let lumaBase = planar
             ? CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0)
             : CVPixelBufferGetBaseAddress(pixelBuffer)
-        guard let baseAddress else { return }
+        guard let lumaBase else { return }
 
         let width = planar ? CVPixelBufferGetWidthOfPlane(pixelBuffer, 0) : CVPixelBufferGetWidth(pixelBuffer)
         let height = planar ? CVPixelBufferGetHeightOfPlane(pixelBuffer, 0) : CVPixelBufferGetHeight(pixelBuffer)
-        let rowBytes = planar ? CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0) : CVPixelBufferGetBytesPerRow(pixelBuffer)
-        let bytes = baseAddress.assumingMemoryBound(to: UInt8.self)
+        let lumaRowBytes = planar ? CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0) : CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let lumaBytes = lumaBase.assumingMemoryBound(to: UInt8.self)
         let stepX = max(1, width / 160)
         let stepY = max(1, height / 90)
-        let isVideoRange = CVPixelBufferGetPixelFormatType(pixelBuffer) ==
-            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let isVideoRange = pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 
-        var bins = [Double](repeating: 0, count: 32)
+        var chromaBytes: UnsafeMutablePointer<UInt8>?
+        var chromaRowBytes = 0
+        var chromaWidth = 0
+        if isBiPlanar420,
+           let chromaBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1) {
+            chromaBytes = chromaBase.assumingMemoryBound(to: UInt8.self)
+            chromaRowBytes = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
+            chromaWidth = CVPixelBufferGetWidthOfPlane(pixelBuffer, 1)
+        }
+
+        let matrixName = (CMGetAttachment(
+            sampleBuffer,
+            key: kCVImageBufferYCbCrMatrixKey,
+            attachmentModeOut: nil
+        ) as? String) ?? "ITU_R_709_2"
+
+        var lumaBins = [Double](repeating: 0, count: 32)
+        var redBins = [Double](repeating: 0, count: 32)
+        var greenBins = [Double](repeating: 0, count: 32)
+        var blueBins = [Double](repeating: 0, count: 32)
         var sampleCount = 0.0
+        var rgbSampleCount = 0.0
         var clipped = 0.0
 
         for y in stride(from: 0, to: height, by: stepY) {
-            let row = bytes.advanced(by: y * rowBytes)
+            let lumaRow = lumaBytes.advanced(by: y * lumaRowBytes)
+            let chromaRow = chromaBytes.map { $0.advanced(by: (y / 2) * chromaRowBytes) }
+
             for x in stride(from: 0, to: width, by: stepX) {
-                let rawLuma = Double(row[x])
+                let rawLuma = Double(lumaRow[x])
                 let luminance = isVideoRange
                     ? max(0, min(255, (rawLuma - 16) * 255 / 219))
                     : rawLuma
-                let index = min(31, Int(luminance / 256.0 * 32.0))
-                bins[index] += 1
+                let lumaIndex = min(31, Int(luminance / 256.0 * 32.0))
+                lumaBins[lumaIndex] += 1
                 sampleCount += 1
                 if luminance >= 248 { clipped += 1 }
+
+                guard rgbHistogramEnabled, supportsRGB else { continue }
+
+                let rgb: (red: Double, green: Double, blue: Double)
+                if isBiPlanar420,
+                   let chromaRow,
+                   (x / 2) * 2 + 1 < chromaWidth * 2 {
+                    let chromaOffset = (x / 2) * 2
+                    let cb = Double(chromaRow[chromaOffset])
+                    let cr = Double(chromaRow[chromaOffset + 1])
+                    rgb = CapturePolicy.yCbCrToRGB(
+                        y: rawLuma,
+                        cb: cb,
+                        cr: cr,
+                        matrix: matrixName,
+                        isVideoRange: isVideoRange
+                    )
+                } else if isBGRA {
+                    let pixelOffset = x * 4
+                    let blue = Double(lumaRow[pixelOffset]) / 255
+                    let green = Double(lumaRow[pixelOffset + 1]) / 255
+                    let red = Double(lumaRow[pixelOffset + 2]) / 255
+                    rgb = (red: red, green: green, blue: blue)
+                } else {
+                    continue
+                }
+
+                redBins[min(31, Int(rgb.red * 32))] += 1
+                greenBins[min(31, Int(rgb.green * 32))] += 1
+                blueBins[min(31, Int(rgb.blue * 32))] += 1
+                rgbSampleCount += 1
             }
         }
 
         guard sampleCount > 0 else { return }
-        let normalized = bins.map { $0 / sampleCount }
+        let normalizedLuma = lumaBins.map { $0 / sampleCount }
+        let normalizedRed = rgbSampleCount > 0 ? redBins.map { $0 / rgbSampleCount } : nil
+        let normalizedGreen = rgbSampleCount > 0 ? greenBins.map { $0 / rgbSampleCount } : nil
+        let normalizedBlue = rgbSampleCount > 0 ? blueBins.map { $0 / rgbSampleCount } : nil
         let highlight = clipped / sampleCount * 100
+        let rgbAvailable = normalizedRed != nil
+
         DispatchQueue.main.async {
-            self.histogram = normalized
+            self.histogram = normalizedLuma
             self.highlightPercent = highlight
+            self.rgbHistogramAvailable = rgbAvailable
+            if let normalizedRed, let normalizedGreen, let normalizedBlue {
+                self.redHistogram = normalizedRed
+                self.greenHistogram = normalizedGreen
+                self.blueHistogram = normalizedBlue
+            }
         }
     }
 
