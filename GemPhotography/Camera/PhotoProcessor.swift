@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import Vision
+import UIKit
 
 enum PhotoProcessor {
     private static let context = CIContext(options: [.useSoftwareRenderer: false])
@@ -100,6 +101,22 @@ enum PhotoProcessor {
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
+    }
+
+    static func preview(data: Data, maxDimension: CGFloat = 1400) -> UIImage? {
+        guard var image = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
+            return nil
+        }
+        let extent = image.extent.integral
+        guard !extent.isEmpty else { return nil }
+        let longest = max(extent.width, extent.height)
+        if longest > maxDimension {
+            let scale = maxDimension / longest
+            image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        }
+        let outputExtent = image.extent.integral
+        guard let cgImage = context.createCGImage(image, from: outputExtent) else { return nil }
+        return UIImage(cgImage: cgImage)
     }
 
     static func parseCubeLUT(_ data: Data) -> (dimension: Int, data: Data)? {
