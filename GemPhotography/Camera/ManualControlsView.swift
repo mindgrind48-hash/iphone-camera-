@@ -1,8 +1,10 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ManualControlsView: View {
     @ObservedObject var camera: CameraManager
     @State private var showingPresetNamePrompt = false
+    @State private var isImportingLUT = false
     @State private var newPresetName = ""
 
     var body: some View {
@@ -101,6 +103,33 @@ struct ManualControlsView: View {
                     .disabled(!camera.manualWhiteBalanceEnabled)
                 }
 
+                Section("Custom 3D LUT") {
+                    if let name = camera.adjustments.customLUTName {
+                        HStack {
+                            Label(name, systemImage: "cube")
+                            Spacer()
+                            Text("\(camera.adjustments.customLUTDimension ?? 0)³")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Remove custom LUT", role: .destructive) {
+                            camera.removeCubeLUT()
+                        }
+                    } else {
+                        Text("No custom LUT loaded.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        isImportingLUT = true
+                    } label: {
+                        Label("Import .cube LUT", systemImage: "square.and.arrow.down")
+                    }
+                    Text("Imports standard 3D .cube LUTs with a 2–64 cube size and the default 0–1 domain. 1D LUT and custom-domain files are not supported yet. The LUT is applied to exported edits, not the live viewfinder.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Saved presets") {
                     Button {
                         newPresetName = ""
@@ -179,6 +208,26 @@ struct ManualControlsView: View {
             }
         } message: {
             Text("Save the current film look, colour settings and beauty adjustments.")
+        }
+        .fileImporter(
+            isPresented: $isImportingLUT,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: false
+        ) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed { url.stopAccessingSecurityScopedResource() }
+                }
+                let data = try Data(contentsOf: url)
+                camera.importCubeLUT(
+                    data: data,
+                    name: url.deletingPathExtension().lastPathComponent
+                )
+            } catch {
+                camera.statusMessage = "LUT import failed: \(error.localizedDescription)"
+            }
         }
     }
 
