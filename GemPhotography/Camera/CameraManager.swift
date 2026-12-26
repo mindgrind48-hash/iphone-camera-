@@ -895,8 +895,10 @@ final class CameraManager: NSObject, ObservableObject {
                 self.latestRawData = bundle.rawData
                 self.latestProcessedData = processed
                 self.latestOutputIsHEIF = mode.usesHEIF
-                if let displayData = edited ?? processed ?? bundle.rawData {
+                if let displayData = edited ?? processed {
                     self.latestPhoto = UIImage(data: displayData)
+                } else if let rawData = bundle.rawData {
+                    self.latestPhoto = PhotoProcessor.preview(data: rawData)
                 }
                 self.photoDelegate = nil
                 let shouldContinueBurst = self.burstCaptureActive && self.burstShotsRemaining > 0
