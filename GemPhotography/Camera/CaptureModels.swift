@@ -75,7 +75,7 @@ enum CameraPreferencesStorage {
 
 enum PhotoLook: String, CaseIterable, Identifiable, Codable {
     case natural = "Natural"
-    case appleNatural = "Natural Apple-style"
+    case naturalReference = "Natural Reference"
     case softPortrait = "Soft Portrait"
     case vivid = "Vivid"
     case warm = "Warm"

@@ -9,7 +9,21 @@ struct ManualControlsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            VStack(spacing: 0) {
+                CameraPreview(
+                    session: camera.session,
+                    processor: camera.livePreviewProcessor,
+                    isFrontCamera: camera.isFrontCamera,
+                    onRenderedFPS: { _ in }
+                ) { point in
+                    camera.focus(at: point)
+                }
+                .frame(height: 170)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+
+                Form {
                 Section("Capture format") {
                     Picker("Format", selection: Binding(
                         get: { camera.captureMode },

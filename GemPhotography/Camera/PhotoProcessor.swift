@@ -8,7 +8,13 @@ import Vision
 import UIKit
 
 enum PhotoProcessor {
-    private static let context = CIContext(options: [.useSoftwareRenderer: false])
+    private static let displayColorSpace = CGColorSpace(name: CGColorSpace.displayP3)
+        ?? CGColorSpaceCreateDeviceRGB()
+    private static let context = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .workingColorSpace: displayColorSpace,
+        .outputColorSpace: displayColorSpace
+    ])
     private static let grainSource = CIFilter(name: "CIRandomGenerator")?.outputImage
 
     /// Shared processing for the Metal viewfinder and full-resolution exports.
@@ -300,10 +306,13 @@ enum PhotoProcessor {
             output as CFMutableData, type.identifier as CFString, 1, nil
         ) else { return nil }
 
-        let options: [CFString: Any] = [
-            kCGImageDestinationLossyCompressionQuality: 0.94,
-            kCGImagePropertyOrientation: 1
-        ]
+        // Keep source EXIF/TIFF/GPS fields when ImageIO exposes them.
+        // The already-rotated output pixels use orientation 1.
+        let sourceProperties = CGImageSourceCreateWithData(data as CFData, nil)
+            .flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        var options = sourceProperties ?? [:]
+        options[kCGImageDestinationLossyCompressionQuality] = 0.94
+        options[kCGImagePropertyOrientation] = 1
         CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
@@ -393,7 +402,7 @@ enum PhotoProcessor {
 
     private static func apply(look: PhotoLook, to image: CIImage) -> CIImage {
         switch look {
-        case .natural, .appleNatural:
+        case .natural, .naturalReference:
             return image
         case .softPortrait:
             return image

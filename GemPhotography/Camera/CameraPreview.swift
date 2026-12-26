@@ -3,6 +3,7 @@ import CoreImage
 import CoreVideo
 import Metal
 import MetalKit
+import QuartzCore
 import SwiftUI
 import UIKit
 import Vision
@@ -150,14 +151,22 @@ struct CameraPreview: UIViewRepresentable {
             metalView.isOpaque = true
             metalView.isUserInteractionEnabled = false
             metalView.delegate = context.coordinator
-            view.addSubview(metalView)
-            NSLayoutConstraint.activate([
-                metalView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                metalView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                metalView.topAnchor.constraint(equalTo: view.topAnchor),
-                metalView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-            ])
-            context.coordinator.attach(device: metalDevice)
+            let displayColorSpace = CGColorSpace(name: CGColorSpace.displayP3)
+                ?? CGColorSpaceCreateDeviceRGB()
+            if let metalLayer = metalView.layer as? CAMetalLayer {
+                metalLayer.colorspace = displayColorSpace
+            }
+            if context.coordinator.attach(device: metalDevice) {
+                view.addSubview(metalView)
+                NSLayoutConstraint.activate([
+                    metalView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                    metalView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                    metalView.topAnchor.constraint(equalTo: view.topAnchor),
+                    metalView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+                ])
+            } else {
+                view.previewLayer.opacity = 1
+            }
         } else {
             view.previewLayer.opacity = 1
         }
@@ -214,12 +223,15 @@ struct CameraPreview: UIViewRepresentable {
             self.onRenderedFPS = onRenderedFPS
         }
 
-        func attach(device: MTLDevice) {
+        @discardableResult
+        func attach(device: MTLDevice) -> Bool {
+            guard let queue = device.makeCommandQueue() else { return false }
             ciContext = CIContext(mtlDevice: device, options: [
                 .cacheIntermediates: false,
                 .workingColorSpace: colorSpace
             ])
-            commandQueue = device.makeCommandQueue()
+            commandQueue = queue
+            return ciContext != nil
         }
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
