@@ -191,7 +191,8 @@ struct ManualControlsView: View {
                     valueSlider("Skin smoothing", value: beautyBinding(\.skinSmoothing), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                     valueSlider("Texture preservation", value: beautyBinding(\.texturePreservation), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
                     valueSlider("Blemish softening", value: beautyBinding(\.blemishSoftening), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
-                    Text("Beauty is applied after capture to detected face regions. The untouched original is preserved. Live beauty preview and precise skin segmentation are not implemented yet.")
+                    valueSlider("AI background blur", value: beautyBinding(\.backgroundBlur), range: 0...1, suffix: "%", format: { "\(Int($0 * 100))" })
+                    Text("Skin retouch uses face landmarks and protects detected eyes, eyebrows and lips. Background blur uses Vision person segmentation. Both are post-capture software effects, not live preview or hardware aperture changes.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -287,6 +288,7 @@ struct PhotoEditorView: View {
                         editorSlider("Skin smoothing", keyPath: \.skinSmoothing, isBeauty: true)
                         editorSlider("Texture preservation", keyPath: \.texturePreservation, isBeauty: true)
                         editorSlider("Blemish softening", keyPath: \.blemishSoftening, isBeauty: true)
+                        editorSlider("AI background blur", keyPath: \.backgroundBlur, isBeauty: true)
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
