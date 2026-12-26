@@ -44,6 +44,9 @@ struct PhotoAdjustments: Codable {
     var sharpness: Double = 0.25
     var vignette: Double = 0
     var look: PhotoLook = .natural
+    var customLUTName: String? = nil
+    var customLUTDimension: Int? = nil
+    var customLUTData: Data? = nil
 }
 
 struct BeautySettings: Codable {
