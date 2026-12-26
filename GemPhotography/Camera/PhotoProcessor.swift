@@ -1,5 +1,6 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import CoreVideo
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -37,8 +38,11 @@ enum PhotoProcessor {
             image = image.cropped(to: extent)
         }
 
-        if beauty.skinSmoothing > 0.001 {
+        if beauty.skinSmoothing > 0.001 || beauty.blemishSoftening > 0.001 {
             image = smoothDetectedFaces(in: image, settings: beauty)
+        }
+        if beauty.backgroundBlur > 0.001 {
+            image = applyPersonBackgroundBlur(in: image, strength: beauty.backgroundBlur)
         }
 
         image = image.applyingFilter("CIExposureAdjust", parameters: [
@@ -219,6 +223,47 @@ enum PhotoProcessor {
         case .noir:
             return image.applyingFilter("CIPhotoEffectNoir")
         }
+    }
+
+    private static func applyPersonBackgroundBlur(in image: CIImage, strength: Double) -> CIImage {
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .accurate
+        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        request.imageCropAndScaleOption = .scaleFill
+
+        let handler = VNImageRequestHandler(ciImage: image, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return image
+        }
+        guard let observation = request.results?.first else { return image }
+
+        let extent = image.extent
+        let rawMask = CIImage(cvPixelBuffer: observation.pixelBuffer)
+        guard rawMask.extent.width > 0, rawMask.extent.height > 0 else { return image }
+        let alignedMask = rawMask
+            .transformed(by: CGAffineTransform(
+                scaleX: extent.width / rawMask.extent.width,
+                y: extent.height / rawMask.extent.height
+            ))
+            .cropped(to: extent)
+        let featheredMask = alignedMask
+            .applyingFilter("CIGaussianBlur", parameters: [
+                kCIInputRadiusKey: max(1, strength * 8)
+            ])
+            .cropped(to: extent)
+        let blurredBackground = image
+            .applyingFilter("CIGaussianBlur", parameters: [
+                kCIInputRadiusKey: max(1, strength * 28)
+            ])
+            .cropped(to: extent)
+
+        // White segmentation pixels preserve the subject; black pixels use the blurred background.
+        return image.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: blurredBackground,
+            kCIInputMaskImageKey: featheredMask
+        ]).cropped(to: extent)
     }
 
     private static func smoothDetectedFaces(in image: CIImage, settings: BeautySettings) -> CIImage {
