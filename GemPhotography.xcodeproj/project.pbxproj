@@ -14,6 +14,7 @@
 		A10000000000000000000006 /* CaptureModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* CaptureModels.swift */; };
 		A10000000000000000000007 /* PhotoProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* PhotoProcessor.swift */; };
 		A10000000000000000000008 /* CapturePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* CapturePolicy.swift */; };
+		A10000000000000000000009 /* PhotoLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* PhotoLibraryView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,6 +28,7 @@
 		B10000000000000000000008 /* CaptureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModels.swift; sourceTree = "<group>"; };
 		B10000000000000000000009 /* PhotoProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoProcessor.swift; sourceTree = "<group>"; };
 		B10000000000000000000010 /* CapturePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePolicy.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 /* PhotoLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -66,6 +68,7 @@
 				B10000000000000000000003 /* CameraManager.swift */,
 				B10000000000000000000004 /* CameraScreen.swift */,
 				B10000000000000000000005 /* ManualControlsView.swift */,
+				B10000000000000000000011 /* PhotoLibraryView.swift */,
 				B10000000000000000000008 /* CaptureModels.swift */,
 				B10000000000000000000009 /* PhotoProcessor.swift */,
 			);
@@ -134,6 +137,7 @@
 				A10000000000000000000006 /* CaptureModels.swift in Sources */,
 				A10000000000000000000007 /* PhotoProcessor.swift in Sources */,
 				A10000000000000000000008 /* CapturePolicy.swift in Sources */,
+				A10000000000000000000009 /* PhotoLibraryView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
