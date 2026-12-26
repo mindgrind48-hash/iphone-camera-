@@ -579,10 +579,20 @@ final class CameraManager: NSObject, ObservableObject {
 
         var settings: AVCapturePhotoSettings
         if mode.requiresRAW {
-            let predicate: (OSType) -> Bool = mode == .appleProRAW
-                ? { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }
-                : { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
-            guard let rawType = photoOutput.availableRawPhotoPixelFormatTypes.first(where: predicate) else {
+            let rawFormats = photoOutput.availableRawPhotoPixelFormatTypes
+            let rawType: OSType?
+            switch mode {
+            case .appleProRAW:
+                rawType = rawFormats.first(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
+            case .bayerRAW:
+                rawType = rawFormats.first(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) })
+            case .rawPlusHEIF:
+                rawType = rawFormats.first(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) })
+                    ?? rawFormats.first(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
+            default:
+                rawType = nil
+            }
+            guard let rawType else {
                 throw CameraManagerError.unsupportedCaptureMode(mode.rawValue)
             }
             if mode.rawOnly {
