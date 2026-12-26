@@ -156,9 +156,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
         let input = try AVCaptureDeviceInput(device: device)
 
         session.beginConfiguration()
-        let initialMode = NativeCaptureMode(rawValue: preferences.selectedMode) ?? .photo
-        let initialPreset = initialMode == .video ? videoResolution.sessionPreset : .photo
-        session.sessionPreset = session.canSetSessionPreset(initialPreset) ? initialPreset : .photo
+        session.sessionPreset = .photo
 
         guard session.canAddInput(input) else {
             session.commitConfiguration()
@@ -167,6 +165,14 @@ final class CameraCaptureService: NSObject, ObservableObject {
         session.addInput(input)
         currentInput = input
         currentDevice = device
+
+        // Apply the saved Video preset only after the camera input is attached;
+        // canSetSessionPreset may return false before the session has an input.
+        let initialMode = NativeCaptureMode(rawValue: preferences.selectedMode) ?? .photo
+        let initialPreset = initialMode == .video ? videoResolution.sessionPreset : .photo
+        if session.canSetSessionPreset(initialPreset) {
+            session.sessionPreset = initialPreset
+        }
 
         guard session.canAddOutput(photoOutput) else {
             session.commitConfiguration()
