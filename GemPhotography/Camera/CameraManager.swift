@@ -104,8 +104,6 @@ final class CameraManager: NSObject, ObservableObject {
     private var burstCaptureActive = false
     private var burstShotsRemaining = 0
     private var latestOutputIsHEIF = true
-    private var previewFrameCount = 0
-    private var previewFPSWindowStart = Date.timeIntervalSinceReferenceDate
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -373,6 +371,12 @@ final class CameraManager: NSObject, ObservableObject {
         gridEnabled = preferences.gridEnabled
         capturePriority = CaptureQualityPriority(rawValue: preferences.qualityPriority) ?? .maximum
         fusionMode = VirtualFusionMode(rawValue: preferences.fusionMode) ?? .automatic
+    }
+
+    func recordPreviewRenderFPS(_ fps: Double) {
+        DispatchQueue.main.async {
+            self.previewFPS = max(0, fps)
+        }
     }
 
     func persistCameraSettings() {
@@ -1379,18 +1383,6 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         // This is the actual per-frame live image path. It consumes one frame and
         // publishes one latest result; it never queues unbounded image work.
         livePreviewProcessor.process(pixelBuffer: pixelBuffer)
-
-        previewFrameCount += 1
-        let now = Date.timeIntervalSinceReferenceDate
-        let elapsed = now - previewFPSWindowStart
-        if elapsed >= 1 {
-            let measuredFPS = Double(previewFrameCount) / elapsed
-            previewFrameCount = 0
-            previewFPSWindowStart = now
-            DispatchQueue.main.async {
-                self.previewFPS = measuredFPS
-            }
-        }
 
         guard histogramEnabled else { return }
         analysisFrameCount += 1

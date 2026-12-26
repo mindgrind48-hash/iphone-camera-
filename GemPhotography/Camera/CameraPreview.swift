@@ -122,10 +122,11 @@ struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let processor: LivePreviewProcessor
     let isFrontCamera: Bool
+    let onRenderedFPS: (Double) -> Void
     let onFocus: (CGPoint) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(processor: processor, onFocus: onFocus)
+        Coordinator(processor: processor, onFocus: onFocus, onRenderedFPS: onRenderedFPS)
     }
 
     func makeUIView(context: Context) -> PreviewContainerView {
@@ -176,6 +177,7 @@ struct CameraPreview: UIViewRepresentable {
         configurePreviewConnection(uiView.previewLayer.connection)
         context.coordinator.processor = processor
         context.coordinator.onFocus = onFocus
+        context.coordinator.onRenderedFPS = onRenderedFPS
         if uiView.subviews.isEmpty {
             uiView.previewLayer.opacity = 1
         }
@@ -195,13 +197,21 @@ struct CameraPreview: UIViewRepresentable {
     final class Coordinator: NSObject, MTKViewDelegate {
         var processor: LivePreviewProcessor
         var onFocus: (CGPoint) -> Void
+        var onRenderedFPS: (Double) -> Void
         private var ciContext: CIContext?
         private var commandQueue: MTLCommandQueue?
+        private var renderedFrames = 0
+        private var fpsWindowStart = Date.timeIntervalSinceReferenceDate
         private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
 
-        init(processor: LivePreviewProcessor, onFocus: @escaping (CGPoint) -> Void) {
+        init(
+            processor: LivePreviewProcessor,
+            onFocus: @escaping (CGPoint) -> Void,
+            onRenderedFPS: @escaping (Double) -> Void
+        ) {
             self.processor = processor
             self.onFocus = onFocus
+            self.onRenderedFPS = onRenderedFPS
         }
 
         func attach(device: MTLDevice) {
@@ -236,6 +246,16 @@ struct CameraPreview: UIViewRepresentable {
             )
             commandBuffer.present(drawable)
             commandBuffer.commit()
+
+            renderedFrames += 1
+            let now = Date.timeIntervalSinceReferenceDate
+            let elapsed = now - fpsWindowStart
+            if elapsed >= 1 {
+                let measuredFPS = Double(renderedFrames) / elapsed
+                renderedFrames = 0
+                fpsWindowStart = now
+                onRenderedFPS(measuredFPS)
+            }
         }
 
         private func aspectFill(_ image: CIImage, into target: CGRect) -> CIImage? {

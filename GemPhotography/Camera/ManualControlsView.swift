@@ -282,7 +282,7 @@ struct ManualControlsView: View {
 
                 Section("Preview Diagnostics") {
                     HStack {
-                        Text("Processed preview")
+                        Text("Metal-rendered preview")
                         Spacer()
                         Text(String(format: "%.1f fps", camera.previewFPS))
                             .monospacedDigit()

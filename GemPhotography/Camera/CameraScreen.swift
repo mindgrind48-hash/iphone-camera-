@@ -14,7 +14,8 @@ struct CameraScreen: View {
             CameraPreview(
                 session: camera.session,
                 processor: camera.livePreviewProcessor,
-                isFrontCamera: camera.isFrontCamera
+                isFrontCamera: camera.isFrontCamera,
+                onRenderedFPS: { camera.recordPreviewRenderFPS($0) }
             ) { devicePoint in
                 camera.focus(at: devicePoint)
             }
