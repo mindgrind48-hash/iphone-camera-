@@ -4,6 +4,7 @@ import SwiftUI
 struct CameraScreen: View {
     @StateObject private var camera = CameraManager()
     @State private var showManualControls = false
+    @State private var showPhotoLibrary = false
     @State private var zoomAtGestureStart: CGFloat = 1
 
     var body: some View {
@@ -56,6 +57,11 @@ struct CameraScreen: View {
         }
         .sheet(isPresented: $camera.showEditor) {
             PhotoEditorView(camera: camera)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showPhotoLibrary) {
+            PhotoLibraryView()
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -165,18 +171,24 @@ struct CameraScreen: View {
 
     private var captureBar: some View {
         HStack(alignment: .center) {
-            Group {
-                if let latestPhoto = camera.latestPhoto {
-                    Image(uiImage: latestPhoto).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "photo")
-                        .font(.system(size: 19))
-                        .foregroundStyle(.white.opacity(0.85))
+            Button {
+                showPhotoLibrary = true
+            } label: {
+                Group {
+                    if let latestPhoto = camera.latestPhoto {
+                        Image(uiImage: latestPhoto).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "photo")
+                            .font(.system(size: 19))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
                 }
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.55), lineWidth: 1))
             }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.55), lineWidth: 1))
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open photo library")
             .frame(maxWidth: .infinity)
 
             Button { camera.capturePhoto() } label: {
