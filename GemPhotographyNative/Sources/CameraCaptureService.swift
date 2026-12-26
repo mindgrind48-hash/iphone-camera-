@@ -669,9 +669,12 @@ final class CameraCaptureService: NSObject, ObservableObject {
     }
 
     func setMirrorFrontPhotos(_ enabled: Bool) {
+        mirrorFrontPhotos = enabled
+        preferences.mirrorFrontPhotos = enabled
+        persistPreferences()
         sessionQueue.async { [weak self] in
-            guard let self, self.isFrontCamera else { return }
-            guard let connection = self.photoOutput.connection(with: .video),
+            guard let self, self.currentDevice?.position == .front,
+                  let connection = self.photoOutput.connection(with: .video),
                   connection.isVideoMirroringSupported else { return }
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = enabled
@@ -939,34 +942,6 @@ final class CameraCaptureService: NSObject, ObservableObject {
                         (success ? "Video saved to Photos" : "Video could not be saved")
                 }
             }
-        }
-    }
-
-    func setCaptureRotationAngle(_ angle: CGFloat) {
-        guard angle.isFinite else { return }
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            if let connection = self.photoOutput.connection(with: .video),
-               connection.isVideoRotationAngleSupported(angle) {
-                connection.videoRotationAngle = angle
-            }
-            if let connection = self.movieOutput.connection(with: .video),
-               connection.isVideoRotationAngleSupported(angle) {
-                connection.videoRotationAngle = angle
-            }
-        }
-    }
-
-    func setMirrorFrontPhotos(_ enabled: Bool) {
-        mirrorFrontPhotos = enabled
-        preferences.mirrorFrontPhotos = enabled
-        persistPreferences()
-        sessionQueue.async { [weak self] in
-            guard let self, self.currentDevice?.position == .front,
-                  let connection = self.photoOutput.connection(with: .video),
-                  connection.isVideoMirroringSupported else { return }
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = enabled
         }
     }
 
